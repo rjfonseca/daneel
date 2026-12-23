@@ -105,6 +105,11 @@ func AnalyzeTemporalWindow(vaultRoot string, targetDateStr string, days int) (*T
 					if t == 0 {
 						t = toFloat(rawFM[arch.ID])
 					}
+					if t == 0 {
+						if shortCode := shortArchetypeCode(arch.ID); shortCode != "" {
+							t = toFloat(rawFM["tempo-"+shortCode])
+						}
+					}
 					hoursByCat[arch.ID] += t
 					totalHours += t
 				}

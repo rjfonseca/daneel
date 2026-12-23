@@ -315,6 +315,11 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 					if t == 0 {
 						t = toFloat(rawFM[arch.ID])
 					}
+					if t == 0 {
+						if shortCode := shortArchetypeCode(arch.ID); shortCode != "" {
+							t = toFloat(rawFM["tempo-"+shortCode])
+						}
+					}
 					report.DailyTelemetry[arch.ID] = t
 					totalH += t
 				}
@@ -405,20 +410,21 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 		}
 	}
 
-	jiraRegex := regexp.MustCompile(`(?:\[|\b)([A-Z]{2,}-[0-9]+)(?:\]|\b)`)
-	for _, bl := range append(report.BacklogP0, report.BacklogP1...) {
-		matches := jiraRegex.FindAllStringSubmatch(bl, -1)
-		for _, m := range matches {
-			if len(m) > 1 {
-				ticketID := m[1]
-				report.HandoffQuestions = append(report.HandoffQuestions, HandoffQuestion{
-					Topic:    ticketID,
-					Type:     "jira_sync",
-					Question: fmt.Sprintf("Ticket %s was found in your active backlog. Is it already closed in Jira? Should we mark it as done?", ticketID),
-					Context:  bl,
-				})
+	backlogLines := append(append([]string(nil), report.BacklogP0...), report.BacklogP1...)
+	for _, ticketID := range extractJiraTickets(e.vaultRoot, backlogLines) {
+		contextLine := ""
+		for _, bl := range backlogLines {
+			if strings.Contains(bl, ticketID) {
+				contextLine = bl
+				break
 			}
 		}
+		report.HandoffQuestions = append(report.HandoffQuestions, HandoffQuestion{
+			Topic:    ticketID,
+			Type:     "jira_sync",
+			Question: fmt.Sprintf("Ticket %s was found in your active backlog. Is it already closed in Jira? Should we mark it as done?", ticketID),
+			Context:  contextLine,
+		})
 	}
 	p3Duration := time.Since(startPhase3)
 
@@ -500,6 +506,127 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 	return report, nil
 }
 
+func shortArchetypeCode(archID string) string {
+	trimmed := strings.TrimSpace(archID)
+	if idx := strings.IndexByte(trimmed, '_'); idx > 0 {
+		return trimmed[:idx]
+	}
+	return trimmed
+}
+
+func lookupArchetypeMetric(m map[string]float64, archID string) float64 {
+	if m == nil {
+		return 0
+	}
+	if v, ok := m[archID]; ok {
+		return v
+	}
+	if shortCode := shortArchetypeCode(archID); shortCode != archID {
+		if v, ok := m[shortCode]; ok {
+			return v
+		}
+	}
+	return 0
+}
+
+var nonJiraTicketPrefixes = map[string]bool{
+	"ADR": true, "RFC": true, "DD": true, "NR": true, "ISO": true, "IEC": true,
+	"CWE": true, "CVE": true, "CVSS": true, "POSTM": true, "PR": true, "MR": true,
+	"OKR": true, "KPI": true, "SLA": true, "SLO": true, "SLI": true, "PRD": true,
+	"TDD": true, "BDD": true, "API": true, "HTTP": true, "HTTPS": true, "UTF": true,
+	"SHA": true, "TLS": true, "SSL": true, "JWT": true, "OIDC": true, "SAML": true,
+	"SQL": true, "CSV": true, "JSON": true, "YAML": true, "HTML": true, "CSS": true,
+	"DOM": true, "UUID": true, "GUID": true, "NIST": true, "SOC": true, "PCI": true,
+	"LGPD": true, "GDPR": true, "HIPAA": true, "OWASP": true, "FIG": true, "SEC": true,
+	"CAP": true, "DOC": true, "NOTE": true, "MOD": true, "VER": true, "REL": true,
+	"REV": true, "WEEK": true, "SEM": true, "MES": true, "ANO": true, "DIA": true,
+	"Q1": true, "Q2": true, "Q3": true, "Q4": true,
+	"P0": true, "P1": true, "P2": true, "P3": true,
+	"S0": true, "S1": true, "S2": true,
+}
+
+var (
+	reMDLinkTarget  = regexp.MustCompile(`\]\([^)]*\)`)
+	reRawURL        = regexp.MustCompile(`https?://\S+`)
+	reJiraCandidate = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9})-([0-9]+)\b`)
+	reJiraFileKey   = regexp.MustCompile(`^([A-Z][A-Z0-9]{1,9})-[0-9]+\.md$`)
+	reJQLProjectEq  = regexp.MustCompile(`(?i)\bproject\s*=\s*["']?([A-Z][A-Z0-9]{1,9})["']?`)
+	reJQLProjectIn  = regexp.MustCompile(`(?i)\bproject\s+in\s*\(([^)]+)\)`)
+	reJiraKeyOnly   = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
+)
+
+func discoverJiraProjectKeys(vaultRoot string) map[string]bool {
+	keys := make(map[string]bool)
+	if vaultRoot == "" {
+		return keys
+	}
+
+	if cfg, err := config.LoadConfig(vaultRoot, "", false); err == nil && cfg != nil && cfg.Harvester.Jira != nil {
+		for _, q := range cfg.Harvester.Jira.Queries {
+			for _, m := range reJQLProjectEq.FindAllStringSubmatch(q.JQL, -1) {
+				if len(m) > 1 {
+					keys[strings.ToUpper(m[1])] = true
+				}
+			}
+			for _, m := range reJQLProjectIn.FindAllStringSubmatch(q.JQL, -1) {
+				if len(m) > 1 {
+					for _, part := range strings.Split(m[1], ",") {
+						clean := strings.ToUpper(strings.Trim(strings.TrimSpace(part), `"'`))
+						if reJiraKeyOnly.MatchString(clean) {
+							keys[clean] = true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	jiraDir := filepath.Join(vaultRoot, "sources", "jira")
+	if entries, err := os.ReadDir(jiraDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if m := reJiraFileKey.FindStringSubmatch(e.Name()); len(m) > 1 {
+				keys[m[1]] = true
+			}
+		}
+	}
+
+	return keys
+}
+
+func extractJiraTickets(vaultRoot string, lines []string) []string {
+	knownProjects := discoverJiraProjectKeys(vaultRoot)
+	seen := make(map[string]bool)
+	var tickets []string
+
+	for _, line := range lines {
+		sanitized := reMDLinkTarget.ReplaceAllString(line, "]")
+		sanitized = reRawURL.ReplaceAllString(sanitized, " ")
+		matches := reJiraCandidate.FindAllStringSubmatch(sanitized, -1)
+		for _, m := range matches {
+			if len(m) < 3 {
+				continue
+			}
+			prefix := m[1]
+			if nonJiraTicketPrefixes[prefix] {
+				continue
+			}
+			if len(knownProjects) > 0 && !knownProjects[prefix] {
+				continue
+			}
+			ticketID := prefix + "-" + m[2]
+			if !seen[ticketID] {
+				seen[ticketID] = true
+				tickets = append(tickets, ticketID)
+			}
+		}
+	}
+
+	return tickets
+}
+
 func toFloat(v interface{}) float64 {
 	if v == nil {
 		return 0
@@ -549,11 +676,23 @@ func UpdateDashboardMetricas(vaultRoot string, report *FullDreamReport, totalNot
 
 	sb.WriteString("## 📊 2. Alocação de Staff Eng (Janela Deslizante de 7 Dias)\n")
 	if report.TemporalAnalysis != nil {
+		cfg, _ := config.LoadConfig(vaultRoot, "", false)
+		archetypes := config.DefaultTaxonomyArchetypes()
+		if cfg != nil {
+			archetypes = cfg.GetTaxonomyArchetypes()
+		}
 		fmt.Fprintf(&sb, "- **Volume de Trabalho Registrado:** %.1fh em %d dias ativos\n", report.TemporalAnalysis.TotalHours, report.TemporalAnalysis.DaysWithLogs)
-		fmt.Fprintf(&sb, "- **[A] Estratégico:** %.1f%% (Meta: >= 30%%)\n", report.TemporalAnalysis.Percentages["A"])
-		fmt.Fprintf(&sb, "- **[B] Impacto Local:** %.1f%% (Meta: >= 30%%)\n", report.TemporalAnalysis.Percentages["B"])
-		fmt.Fprintf(&sb, "- **[C] Glue Work:** %.1f%% (Meta: <= 30%%)\n", report.TemporalAnalysis.Percentages["C"])
-		fmt.Fprintf(&sb, "- **[E] Overhead:** %.1f%% (Meta: <= 10%%)\n", report.TemporalAnalysis.Percentages["E"])
+		for _, arch := range archetypes {
+			code := shortArchetypeCode(arch.ID)
+			pct := lookupArchetypeMetric(report.TemporalAnalysis.Percentages, arch.ID)
+			target := ""
+			if arch.TargetMin > 0 {
+				target = fmt.Sprintf(" (Meta: >= %.0f%%)", arch.TargetMin)
+			} else if arch.TargetMax > 0 {
+				target = fmt.Sprintf(" (Meta: <= %.0f%%)", arch.TargetMax)
+			}
+			fmt.Fprintf(&sb, "- **[%s] %s:** %.1f%%%s\n", code, arch.Name, pct, target)
+		}
 	} else {
 		sb.WriteString("- *Dados de telemetria indisponíveis para a janela de 7 dias.*\n")
 	}

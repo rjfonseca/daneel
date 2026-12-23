@@ -344,3 +344,56 @@ func TestDreamEngine_AppendsHandoffLedgerEvent(t *testing.T) {
 		t.Errorf("expected dream_cycle event in ledger, got: %s", string(raw))
 	}
 }
+
+func TestExtractJiraTickets_ExcludesNonJiraIdentifiersAndRespectsJiraSources(t *testing.T) {
+	t.Run("excludes doc/standard prefixes, URLs, and deduplicates", func(t *testing.T) {
+		vaultDir := t.TempDir()
+		lines := []string{
+			"- [ ] Review ADR-0011 and ADR-0013 before Friday",
+			"- [ ] Align RFC-042, DD-005, NR-05, ISO-27001, CWE-79, CVE-2026, POSTM-04",
+			"- [ ] See [notes](docs/adr/DOC-99.md) and https://example.com/browse/FAKE-777",
+			"- [ ] Close PROJ-123 and follow up on PROJ-123 and ENG-42",
+		}
+		got := extractJiraTickets(vaultDir, lines)
+		want := []string{"PROJ-123", "ENG-42"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("extractJiraTickets() = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("restricts to known Jira project keys when sources/jira exists", func(t *testing.T) {
+		vaultDir := t.TempDir()
+		jiraDir := filepath.Join(vaultDir, "sources", "jira")
+		_ = os.MkdirAll(jiraDir, 0750)
+		_ = os.WriteFile(filepath.Join(jiraDir, "ENG-42.md"), []byte("# ENG-42\n"), 0600)
+
+		lines := []string{
+			"- [ ] Track ENG-99 and verify OTHER-10 status",
+		}
+		got := extractJiraTickets(vaultDir, lines)
+		want := []string{"ENG-99"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("extractJiraTickets() with sources/jira = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("restricts to known Jira project keys from config JQL queries", func(t *testing.T) {
+		vaultDir := t.TempDir()
+		cfgYAML := `harvester:
+  jira:
+    domain: example.atlassian.net
+    queries:
+      - name: active
+        jql: "project IN (CORE, PLAT) AND status != Done"
+`
+		_ = os.WriteFile(filepath.Join(vaultDir, ".daneel.yaml"), []byte(cfgYAML), 0600)
+		lines := []string{
+			"- [ ] Review CORE-101, PLAT-202, and RANDOM-303",
+		}
+		got := extractJiraTickets(vaultDir, lines)
+		want := []string{"CORE-101", "PLAT-202"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("extractJiraTickets() with JQL config = %v, want %v", got, want)
+		}
+	})
+}

@@ -95,3 +95,83 @@ func TestHandoffRecordAndSummaryCLI(t *testing.T) {
 		t.Errorf("handoff summary must be read-only and not create daily/2026-11-25.md")
 	}
 }
+
+func TestHandoffRecordCLI_PreservesCommasInActions(t *testing.T) {
+	tempVault := t.TempDir()
+	cfg = &config.Config{
+		VaultPath: tempVault,
+		Vault: config.VaultConfig{
+			Owner: "Ada Lovelace",
+		},
+	}
+	defer func() {
+		cfg = nil
+		jsonOut = false
+		handoffKind = "agent_action"
+		handoffSummary = ""
+		handoffActions = nil
+		handoffInbox = nil
+		handoffAlerts = nil
+		handoffResolvedAlerts = nil
+		handoffAppendEvo = false
+		handoffSince = ""
+		handoffDate = ""
+		for _, fn := range []string{"action", "inbox", "alert", "resolved-alert", "kind", "summary", "append-evolution"} {
+			if f := handoffRecordCmd.Flags().Lookup(fn); f != nil {
+				f.Changed = false
+			}
+		}
+	}()
+
+	handoffActions = nil
+	handoffInbox = nil
+	handoffAlerts = nil
+	handoffResolvedAlerts = nil
+	handoffAppendEvo = false
+
+	args := []string{
+		"--kind", "evening_closure",
+		"--summary", "Evening wrap-up",
+		"--action", "Weekly summary updated (partial), December row, PROJ-101 closed",
+		"--action", "Second action, with comma",
+		"--append-evolution",
+	}
+	if err := handoffRecordCmd.Flags().Parse(args); err != nil {
+		t.Fatalf("flag parse failed: %v", err)
+	}
+	jsonOut = true
+	if _, err := captureStdout(t, func() error {
+		return handoffRecordCmd.RunE(handoffRecordCmd, nil)
+	}); err != nil {
+		t.Fatalf("handoff record failed: %v", err)
+	}
+
+	handoffDate = "2026-12-23"
+	sumOut, err := captureStdout(t, func() error {
+		return handoffSummaryCmd.RunE(handoffSummaryCmd, nil)
+	})
+	if err != nil {
+		t.Fatalf("handoff summary failed: %v", err)
+	}
+
+	var rep daily.MorningReport
+	if err := json.Unmarshal([]byte(sumOut), &rep); err != nil {
+		t.Fatalf("unmarshal summary failed: %v (raw: %s)", err, sumOut)
+	}
+
+	// Expect 1 evening closure summary line + 2 intact action items = 3 entries total
+	want1 := "Weekly summary updated (partial), December row, PROJ-101 closed"
+	want2 := "Second action, with comma"
+	found1, found2 := false, false
+	for _, a := range rep.AutonomousActions {
+		if a == want1 {
+			found1 = true
+		}
+		if a == want2 {
+			found2 = true
+		}
+	}
+	if !found1 || !found2 {
+		t.Fatalf("expected intact comma-containing actions in summary, got: %#v", rep.AutonomousActions)
+	}
+}

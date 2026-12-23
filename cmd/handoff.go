@@ -85,6 +85,16 @@ var handoffSummaryCmd = &cobra.Command{
 	},
 }
 
+func cleanFlagItems(items []string) []string {
+	var out []string
+	for _, it := range items {
+		if trimmed := strings.TrimSpace(it); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
 var handoffRecordCmd = &cobra.Command{
 	Use:   "record",
 	Short: "Records a cognitive closure or agent action in the cumulative handoff ledger",
@@ -102,10 +112,10 @@ var handoffRecordCmd = &cobra.Command{
 			Timestamp:      now.Format(time.RFC3339),
 			Date:           now.Format("2006-01-02"),
 			Summary:        strings.TrimSpace(handoffSummary),
-			Actions:        handoffActions,
-			InboxPending:   handoffInbox,
-			Alerts:         handoffAlerts,
-			ResolvedAlerts: handoffResolvedAlerts,
+			Actions:        cleanFlagItems(handoffActions),
+			InboxPending:   cleanFlagItems(handoffInbox),
+			Alerts:         cleanFlagItems(handoffAlerts),
+			ResolvedAlerts: cleanFlagItems(handoffResolvedAlerts),
 		}
 
 		if err := dream.AppendHandoffEvent(cfg.VaultPath, ev); err != nil {
@@ -137,10 +147,10 @@ func init() {
 
 	handoffRecordCmd.Flags().StringVar(&handoffKind, "kind", string(dream.HandoffKindAgentAction), "Event kind (evening_closure | agent_action | dream_cycle)")
 	handoffRecordCmd.Flags().StringVar(&handoffSummary, "summary", "", "Concise summary of the cognitive action or evening closure")
-	handoffRecordCmd.Flags().StringSliceVar(&handoffActions, "action", nil, "Autonomous action completed (repeatable)")
-	handoffRecordCmd.Flags().StringSliceVar(&handoffInbox, "inbox", nil, "Inbox item requiring human decision (repeatable)")
-	handoffRecordCmd.Flags().StringSliceVar(&handoffAlerts, "alert", nil, "Active alert to surface (repeatable)")
-	handoffRecordCmd.Flags().StringSliceVar(&handoffResolvedAlerts, "resolved-alert", nil, "Previously active alert resolved in this session (repeatable)")
+	handoffRecordCmd.Flags().StringArrayVar(&handoffActions, "action", nil, "Autonomous action completed (repeatable; preserves commas)")
+	handoffRecordCmd.Flags().StringArrayVar(&handoffInbox, "inbox", nil, "Inbox item requiring human decision (repeatable; preserves commas)")
+	handoffRecordCmd.Flags().StringArrayVar(&handoffAlerts, "alert", nil, "Active alert to surface (repeatable; preserves commas)")
+	handoffRecordCmd.Flags().StringArrayVar(&handoffResolvedAlerts, "resolved-alert", nil, "Previously active alert resolved in this session (repeatable; preserves commas)")
 	handoffRecordCmd.Flags().BoolVar(&handoffAppendEvo, "append-evolution", false, "Also append a chronological entry to meta/guias/agente-evolucao.md")
 
 	handoffCmd.AddCommand(handoffSummaryCmd)
