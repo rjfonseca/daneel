@@ -171,6 +171,66 @@ Followers append log entries and commit snapshots.
 	}
 }
 
+func TestEmbedPendingChunksForPath_AndScopePriority(t *testing.T) {
+	vaultRoot := t.TempDir()
+	dbPath := filepath.Join(t.TempDir(), "vault_index.db")
+
+	writeTestNote(t, vaultRoot, "notes/arch/a.md", "# Arch A\n## Sec\nCurated note A.\n")
+	writeTestNote(t, vaultRoot, "notes/arch/b.md", "# Arch B\n## Sec\nCurated note B.\n")
+	writeTestNote(t, vaultRoot, "sources/external.md", "# External\n## Sec\nExternal source note.\n")
+
+	engine, err := Open(dbPath, vaultRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close() //nolint:errcheck
+
+	ctx := context.Background()
+	if _, _, err := engine.IndexVault(ctx, []string{"notes", "sources"}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	emb := newSemanticMockEmbedder()
+
+	// 1. Scoped single-file embed touches ONLY notes/arch/a.md
+	done, err := engine.EmbedPendingChunksForPath(ctx, emb, "notes/arch/a.md", false, 64, 0, nil)
+	if err != nil {
+		t.Fatalf("EmbedPendingChunksForPath failed: %v", err)
+	}
+	if done != 1 {
+		t.Fatalf("expected 1 embedded chunk for a.md, got %d", done)
+	}
+
+	// 2. Global embed with limit=1 must prioritize curated DB (notes/arch/b.md) over sources_index.db
+	done, err = engine.EmbedPendingChunksWithOptions(ctx, emb, EmbedOptions{
+		Scopes:    []string{"sources", "all"},
+		BatchSize: 64,
+		Limit:     1,
+	})
+	if err != nil {
+		t.Fatalf("EmbedPendingChunksWithOptions failed: %v", err)
+	}
+	if done != 1 {
+		t.Fatalf("expected 1 embedded chunk, got %d", done)
+	}
+
+	var embB int
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM chunks WHERE rel_path = 'notes/arch/b.md' AND embedding IS NOT NULL`).Scan(&embB)
+	if embB != 1 {
+		t.Fatalf("expected curated note b.md to be prioritized before sources, got embB=%d", embB)
+	}
+
+	sdb, err := engine.SourcesDB(ctx)
+	if err != nil || sdb == nil {
+		t.Fatalf("expected sourcesDB to exist, err=%v", err)
+	}
+	var embSrc int
+	_ = sdb.QueryRow(`SELECT COUNT(*) FROM chunks WHERE embedding IS NOT NULL`).Scan(&embSrc)
+	if embSrc != 0 {
+		t.Fatalf("expected sources chunk to remain unembedded while curated DB had pending items, got %d", embSrc)
+	}
+}
+
 func TestSearchHybrid_RRFFusionAndGracefulFallback(t *testing.T) {
 	vaultRoot := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "vault_index.db")

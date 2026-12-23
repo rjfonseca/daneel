@@ -476,8 +476,8 @@ func TestRoutinesConfig(t *testing.T) {
 	if routines.Driver != "systemd" {
 		t.Errorf("expected default driver 'systemd', got %q", routines.Driver)
 	}
-	if len(routines.Items) != 3 {
-		t.Fatalf("expected 3 default routines, got %d", len(routines.Items))
+	if len(routines.Items) != 4 {
+		t.Fatalf("expected 4 default routines, got %d", len(routines.Items))
 	}
 	if tidy, ok := routines.Items["tidy"]; !ok || !tidy.Enabled || tidy.Schedule != "hourly" {
 		t.Errorf("expected tidy routine configured, got %+v", tidy)
@@ -487,6 +487,9 @@ func TestRoutinesConfig(t *testing.T) {
 	}
 	if doc, ok := routines.Items["doctor"]; !ok || !doc.Enabled || doc.Schedule != "*-*-* 06:00:00" {
 		t.Errorf("expected doctor routine configured, got %+v", doc)
+	}
+	if emb, ok := routines.Items["embed"]; !ok || !emb.Enabled || emb.Schedule != "*/30 * * * *" {
+		t.Errorf("expected embed routine configured, got %+v", emb)
 	}
 
 	// Custom config test
@@ -956,4 +959,46 @@ func TestGetChatProfile_ExplicitAndSafeDefaults(t *testing.T) {
 			t.Errorf("expected empty Chat config when omitted in YAML, got %+v", loaded.Chat)
 		}
 	})
+}
+
+func TestEmbeddingsScopesAndDefaultEmbedRoutine(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	tempDir := t.TempDir()
+	cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+	yamlContent := `embeddings:
+  enabled: true
+  scopes:
+    - tech
+    - meta
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := LoadConfig(tempDir, cfgPath, false)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	scopes := loaded.GetEmbeddingScopes()
+	if len(scopes) != 2 || scopes[0] != "tech" || scopes[1] != "meta" {
+		t.Fatalf("expected scopes [tech meta], got %v", scopes)
+	}
+
+	// Empty config defaults to ["all"]
+	empty := &Config{}
+	defScopes := empty.GetEmbeddingScopes()
+	if len(defScopes) != 1 || defScopes[0] != "all" {
+		t.Fatalf("expected default scopes [all], got %v", defScopes)
+	}
+
+	// DefaultRoutinesConfig includes embed routine every 30m with --embed --embed-limit 500
+	routines := DefaultRoutinesConfig()
+	embedItem, ok := routines.Items["embed"]
+	if !ok {
+		t.Fatal("expected 'embed' routine in DefaultRoutinesConfig")
+	}
+	if !embedItem.Enabled || embedItem.Schedule != "*/30 * * * *" || embedItem.Command != "index" {
+		t.Fatalf("unexpected embed routine config: %+v", embedItem)
+	}
 }

@@ -838,14 +838,22 @@ func (s *GraphServer) ExecuteRoutine(
 		if s.engine != nil {
 			idxCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			indexed, _, _ := s.engine.IndexVault(idxCtx, nil, false)
+			var dirs []string
+			if s.cfg != nil {
+				dirs = s.cfg.GetIndexedDirs()
+			}
+			indexed, updated, _ := s.engine.IndexVault(idxCtx, dirs, false)
 			_ = stream.Send(&graphv1.RoutineOutputEvent{
-				Line: fmt.Sprintf("✅ Synaptic graph indexed (%d notes updated).", indexed),
+				Line: fmt.Sprintf("✅ Synaptic graph indexed (%d new, %d updated).", indexed, updated),
 			})
 		}
 	case "index", "reindex":
 		if s.engine != nil {
-			indexed, duration, err := s.engine.IndexVault(ctx, nil, false)
+			var dirs []string
+			if s.cfg != nil {
+				dirs = s.cfg.GetIndexedDirs()
+			}
+			indexed, updated, err := s.engine.IndexVault(ctx, dirs, false)
 			if err != nil {
 				recordRun(1, fmt.Sprintf("Index error: %v", err), err.Error())
 				_ = stream.Send(&graphv1.RoutineOutputEvent{
@@ -857,7 +865,7 @@ func (s *GraphServer) ExecuteRoutine(
 				return nil
 			}
 			_ = stream.Send(&graphv1.RoutineOutputEvent{
-				Line: fmt.Sprintf("✅ Indexed %d notes in %v.", indexed, duration),
+				Line: fmt.Sprintf("✅ Indexed %d new, %d updated notes.", indexed, updated),
 			})
 		}
 	case "session_mining", "audit", "sessions":

@@ -184,11 +184,18 @@ var ingestCmd = &cobra.Command{
 		}
 
 		if ingestReindex && rep.TotalProcessed > 0 {
-			fmt.Println("🔄 Reindexing Vault with new meeting notes...")
+			fmt.Println("🔄 Indexing ingested meeting notes...")
 			if engine, err := search.Open(cfg.DBPath, cfg.VaultPath); err == nil {
-				idx, upd, _ := engine.IndexVault(cmd.Context(), cfg.GetIndexedDirs(), false)
+				for _, m := range rep.Meetings {
+					if m.SavedPath != "" {
+						_ = engine.IndexNote(cmd.Context(), m.SavedPath)
+					}
+				}
+				if ingestCleanInbox && rep.CleanedInbox > 0 {
+					_, _, _ = engine.IndexVault(cmd.Context(), []string{"inbox"}, false)
+				}
 				engine.Close() //nolint:errcheck,gosec // fully read or safe to ignore
-				fmt.Printf("   🔄 SQLite FTS5 index updated (%d new, %d modified)\n", idx, upd)
+				fmt.Printf("   🔄 SQLite FTS5 index updated (%d meeting note(s))\n", len(rep.Meetings))
 			}
 		}
 

@@ -268,12 +268,31 @@ func DefaultMCPConfig() MCPConfig {
 
 // EmbeddingsConfig defines local pure-Go vector embedding settings for hybrid RAG.
 type EmbeddingsConfig struct {
-	Enabled     bool   `yaml:"enabled" json:"enabled"`
-	Provider    string `yaml:"provider,omitempty" json:"provider,omitempty"`
-	Model       string `yaml:"model,omitempty" json:"model,omitempty"`
-	Int8        bool   `yaml:"int8,omitempty" json:"int8,omitempty"`
-	QueryPrefix string `yaml:"query_prefix,omitempty" json:"query_prefix,omitempty"`
-	DocPrefix   string `yaml:"doc_prefix,omitempty" json:"doc_prefix,omitempty"`
+	Enabled     bool     `yaml:"enabled" json:"enabled"`
+	Provider    string   `yaml:"provider,omitempty" json:"provider,omitempty"`
+	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
+	Int8        bool     `yaml:"int8,omitempty" json:"int8,omitempty"`
+	QueryPrefix string   `yaml:"query_prefix,omitempty" json:"query_prefix,omitempty"`
+	DocPrefix   string   `yaml:"doc_prefix,omitempty" json:"doc_prefix,omitempty"`
+	Scopes      []string `yaml:"scopes,omitempty" json:"scopes,omitempty"`
+}
+
+// GetEmbeddingScopes returns configured embedding scopes, defaulting to ["all"].
+func (c *Config) GetEmbeddingScopes() []string {
+	if c == nil || len(c.Embeddings.Scopes) == 0 {
+		return []string{"all"}
+	}
+	out := make([]string, 0, len(c.Embeddings.Scopes))
+	for _, s := range c.Embeddings.Scopes {
+		trimmed := strings.TrimSpace(s)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"all"}
+	}
+	return out
 }
 
 // DefaultEmbeddingsConfig returns default pure-Go embedding settings.
@@ -740,6 +759,13 @@ func DefaultRoutinesConfig() RoutinesConfig {
 				Schedule:    "*-*-* 06:00:00",
 				Command:     "doctor",
 				Description: "Daily vault health audit and OKF compliance check",
+			},
+			"embed": {
+				Enabled:     true,
+				Schedule:    "*/30 * * * *",
+				Command:     "index",
+				Args:        []string{"--embed", "--embed-limit", "500"},
+				Description: "Incremental background vector embedding convergence (curated vault first, then sources)",
 			},
 		},
 	}
@@ -1369,12 +1395,13 @@ func LoadConfig(customVaultPath string, customConfigPath string, forceGlobal boo
 				}
 				var rawEmb struct {
 					Embeddings *struct {
-						Enabled     *bool  `yaml:"enabled"`
-						Provider    string `yaml:"provider"`
-						Model       string `yaml:"model"`
-						Int8        *bool  `yaml:"int8"`
-						QueryPrefix string `yaml:"query_prefix"`
-						DocPrefix   string `yaml:"doc_prefix"`
+						Enabled     *bool    `yaml:"enabled"`
+						Provider    string   `yaml:"provider"`
+						Model       string   `yaml:"model"`
+						Int8        *bool    `yaml:"int8"`
+						QueryPrefix string   `yaml:"query_prefix"`
+						DocPrefix   string   `yaml:"doc_prefix"`
+						Scopes      []string `yaml:"scopes"`
 					} `yaml:"embeddings"`
 				}
 				if err := yaml.Unmarshal(data, &rawEmb); err == nil && rawEmb.Embeddings != nil {
@@ -1395,6 +1422,9 @@ func LoadConfig(customVaultPath string, customConfigPath string, forceGlobal boo
 					}
 					if rawEmb.Embeddings.DocPrefix != "" {
 						cfg.Embeddings.DocPrefix = rawEmb.Embeddings.DocPrefix
+					}
+					if len(rawEmb.Embeddings.Scopes) > 0 {
+						cfg.Embeddings.Scopes = rawEmb.Embeddings.Scopes
 					}
 				}
 				if len(fileCfg.LegacyAssistant.Profiles) > 0 || fileCfg.LegacyAssistant.Default != "" {

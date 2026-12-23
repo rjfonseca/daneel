@@ -370,6 +370,9 @@ var routineExecCmd = &cobra.Command{
 				cmdName = "ingest"
 			case "index", "reindex":
 				cmdName = "index"
+			case "embed":
+				cmdName = "index"
+				cmdArgs = []string{"--embed", "--embed-limit", "500"}
 			case "session_mining", "sessions":
 				cmdName = "audit"
 				cmdArgs = []string{"sessions"}

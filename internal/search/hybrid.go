@@ -51,6 +51,92 @@ func (e *Engine) resolveTargetDBs(scope string) ([]dbTarget, error) {
 	}
 }
 
+// EmbedOptions configures scoped or prioritized pending chunk embedding.
+type EmbedOptions struct {
+	Scopes     []string
+	RelPath    string
+	IsDir      bool
+	BatchSize  int
+	Limit      int
+	ProgressFn func(done, total int)
+}
+
+type embedTarget struct {
+	db            *sql.DB
+	filterScopes  []string // empty = all scopes in this DB
+	relPathFilter string
+	isDir         bool
+}
+
+func (e *Engine) resolveEmbedTargets(opts EmbedOptions) ([]embedTarget, error) {
+	if strings.TrimSpace(opts.RelPath) != "" {
+		clean := filepath.ToSlash(strings.TrimPrefix(filepath.Clean(opts.RelPath), "./"))
+		if isSourcesPath(clean) {
+			if e.sourcesDB == nil && !e.sourcesDBExistsOnDisk() {
+				return nil, nil
+			}
+			sdb, err := e.ensureSourcesDB()
+			if err != nil {
+				return nil, err
+			}
+			return []embedTarget{{
+				db:            sdb,
+				relPathFilter: clean,
+				isDir:         opts.IsDir,
+			}}, nil
+		}
+		return []embedTarget{{
+			db:            e.db,
+			relPathFilter: clean,
+			isDir:         opts.IsDir,
+		}}, nil
+	}
+
+	rawScopes := opts.Scopes
+	if len(rawScopes) == 0 {
+		rawScopes = []string{"all"}
+	}
+
+	includeAll := false
+	includeSources := false
+	var curatedScopes []string
+	seen := make(map[string]bool)
+	for _, s := range rawScopes {
+		trimmed := strings.ToLower(strings.TrimSpace(s))
+		if trimmed == "" || trimmed == "all" {
+			includeAll = true
+			includeSources = true
+			continue
+		}
+		if trimmed == "sources" {
+			includeSources = true
+			continue
+		}
+		if !seen[trimmed] {
+			seen[trimmed] = true
+			curatedScopes = append(curatedScopes, trimmed)
+		}
+	}
+
+	var targets []embedTarget
+	// Always prioritize curated primary DB before sources_index.db.
+	if includeAll {
+		targets = append(targets, embedTarget{db: e.db})
+	} else if len(curatedScopes) > 0 {
+		targets = append(targets, embedTarget{db: e.db, filterScopes: curatedScopes})
+	}
+
+	if includeSources && (e.sourcesDB != nil || e.sourcesDBExistsOnDisk()) {
+		sdb, err := e.ensureSourcesDB()
+		if err != nil {
+			return nil, err
+		}
+		targets = append(targets, embedTarget{db: sdb})
+	}
+
+	return targets, nil
+}
+
 // EmbedPendingChunks computes and stores embeddings for chunks missing an embedding or
 // embedded with a different model. Commits per batch so interrupted runs are resumable.
 func (e *Engine) EmbedPendingChunks(
@@ -61,17 +147,53 @@ func (e *Engine) EmbedPendingChunks(
 	limit int,
 	progressFn func(done, total int),
 ) (int, error) {
+	return e.EmbedPendingChunksWithOptions(ctx, embedder, EmbedOptions{
+		Scopes:     []string{scope},
+		BatchSize:  batchSize,
+		Limit:      limit,
+		ProgressFn: progressFn,
+	})
+}
+
+// EmbedPendingChunksForPath embeds pending chunks restricted to a single file or directory prefix.
+func (e *Engine) EmbedPendingChunksForPath(
+	ctx context.Context,
+	embedder Embedder,
+	relPath string,
+	isDir bool,
+	batchSize int,
+	limit int,
+	progressFn func(done, total int),
+) (int, error) {
+	return e.EmbedPendingChunksWithOptions(ctx, embedder, EmbedOptions{
+		RelPath:    relPath,
+		IsDir:      isDir,
+		BatchSize:  batchSize,
+		Limit:      limit,
+		ProgressFn: progressFn,
+	})
+}
+
+// EmbedPendingChunksWithOptions computes and stores embeddings according to EmbedOptions,
+// always processing curated vault chunks before sources_index.db.
+func (e *Engine) EmbedPendingChunksWithOptions(
+	ctx context.Context,
+	embedder Embedder,
+	opts EmbedOptions,
+) (int, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if embedder == nil {
 		return 0, fmt.Errorf("embedder is required")
 	}
+	batchSize := opts.BatchSize
 	if batchSize <= 0 {
 		batchSize = 64
 	}
+	limit := opts.Limit
 
-	targets, err := e.resolveTargetDBs(scope)
+	targets, err := e.resolveEmbedTargets(opts)
 	if err != nil {
 		return 0, err
 	}
@@ -83,7 +205,7 @@ func (e *Engine) EmbedPendingChunks(
 
 	total := 0
 	for _, tgt := range targets {
-		cnt, err := countPendingChunks(ctx, tgt.db, modelName, tgt.filterScope)
+		cnt, err := countPendingChunks(ctx, tgt, modelName)
 		if err != nil {
 			return 0, err
 		}
@@ -112,7 +234,7 @@ func (e *Engine) EmbedPendingChunks(
 				fetchLimit = limit - done
 			}
 
-			batch, nextLastID, err := fetchPendingChunkBatch(ctx, tgt.db, modelName, tgt.filterScope, lastID, fetchLimit)
+			batch, nextLastID, err := fetchPendingChunkBatch(ctx, tgt, modelName, lastID, fetchLimit)
 			if err != nil {
 				return done, err
 			}
@@ -159,8 +281,8 @@ func (e *Engine) EmbedPendingChunks(
 			}
 
 			done += len(batch)
-			if progressFn != nil {
-				progressFn(done, total)
+			if opts.ProgressFn != nil {
+				opts.ProgressFn(done, total)
 			}
 		}
 	}
@@ -173,31 +295,54 @@ type pendingChunk struct {
 	content string
 }
 
-func countPendingChunks(ctx context.Context, db *sql.DB, modelName, filterScope string) (int, error) {
-	query := `SELECT COUNT(*) FROM chunks WHERE (embedding IS NULL OR model != ?)`
-	args := []interface{}{modelName}
-	if filterScope != "" {
-		query += ` AND scope = ?`
-		args = append(args, filterScope)
+func appendEmbedTargetFilters(qb *strings.Builder, args *[]interface{}, tgt embedTarget) {
+	if len(tgt.filterScopes) == 1 {
+		qb.WriteString(` AND scope = ?`)
+		*args = append(*args, tgt.filterScopes[0])
+	} else if len(tgt.filterScopes) > 1 {
+		placeholders := make([]string, len(tgt.filterScopes))
+		for i, sc := range tgt.filterScopes {
+			placeholders[i] = "?"
+			*args = append(*args, sc)
+		}
+		qb.WriteString(` AND scope IN (` + strings.Join(placeholders, ",") + `)`)
 	}
+	if tgt.relPathFilter != "" {
+		if tgt.isDir {
+			if tgt.relPathFilter != "." {
+				prefix := strings.TrimSuffix(tgt.relPathFilter, "/")
+				qb.WriteString(` AND (rel_path = ? OR rel_path LIKE ?)`)
+				*args = append(*args, prefix, prefix+"/%")
+			}
+		} else {
+			qb.WriteString(` AND rel_path = ?`)
+			*args = append(*args, tgt.relPathFilter)
+		}
+	}
+}
+
+func countPendingChunks(ctx context.Context, tgt embedTarget, modelName string) (int, error) {
+	var qb strings.Builder
+	qb.WriteString(`SELECT COUNT(*) FROM chunks WHERE (embedding IS NULL OR model != ?)`)
+	args := []interface{}{modelName}
+	appendEmbedTargetFilters(&qb, &args, tgt)
 	var cnt int
-	if err := db.QueryRowContext(ctx, query, args...).Scan(&cnt); err != nil {
+	if err := tgt.db.QueryRowContext(ctx, qb.String(), args...).Scan(&cnt); err != nil {
 		return 0, err
 	}
 	return cnt, nil
 }
 
-func fetchPendingChunkBatch(ctx context.Context, db *sql.DB, modelName, filterScope string, lastID int64, limit int) ([]pendingChunk, int64, error) {
-	query := `SELECT id, content FROM chunks WHERE id > ? AND (embedding IS NULL OR model != ?)`
-	args := []interface{}{lastID, modelName}
-	if filterScope != "" {
-		query += ` AND scope = ?`
-		args = append(args, filterScope)
-	}
-	query += ` ORDER BY id ASC LIMIT ?`
+func fetchPendingChunkBatch(ctx context.Context, tgt embedTarget, modelName string, lastID int64, limit int) ([]pendingChunk, int64, error) {
+	var qb strings.Builder
+	qb.WriteString(`SELECT id, content FROM chunks WHERE id > ? AND (embedding IS NULL OR model != ?)`)
+	args := make([]interface{}, 0, 4)
+	args = append(args, lastID, modelName)
+	appendEmbedTargetFilters(&qb, &args, tgt)
+	qb.WriteString(` ORDER BY id ASC LIMIT ?`)
 	args = append(args, limit)
 
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := tgt.db.QueryContext(ctx, qb.String(), args...)
 	if err != nil {
 		return nil, lastID, err
 	}
