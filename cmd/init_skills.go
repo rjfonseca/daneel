@@ -49,9 +49,10 @@ Analyze the file in inbox/ and extract:
 4. **Action Items ([ ]):** Tasks and their owners.
 
 ### Step 2: Update People & Network (notes/people/)
-For each participant:
-1. Locate or create their profile in notes/people/<name>.md (using the OKF format type: person).
-2. Add an entry to their "Interaction History" summarizing the meeting's outcome.
+For each valid human participant:
+1. Never create profiles for email addresses, mailing lists, groups, squads, meeting rooms, calendar resources, or bots/notetakers.
+2. Locate or create their profile in notes/people/<name>.md (using the OKF format type: person).
+3. Add an entry to their "Interaction History" summarizing the meeting's outcome.
 
 ### Step 3: Task Routing
 Extract tasks assigned to the user and place them in the daily log (daily/YYYY-MM-DD.md) under "Activity Log" or "Active Backlog".

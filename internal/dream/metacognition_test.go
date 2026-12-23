@@ -216,3 +216,174 @@ func TestMetacognition_SkipsNoOpEvolutionLog(t *testing.T) {
 		t.Fatalf("expected no-op cycle not to create/append %s", logPath)
 	}
 }
+
+func TestUpdateDashboardMetricas_PopulatesArchetypePercentages(t *testing.T) {
+	tempVault := t.TempDir()
+	dailyDir := filepath.Join(tempVault, "daily")
+	if err := os.MkdirAll(dailyDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	dailyContent := `---
+type: daily
+tempo-A_Estrategico: 1.0
+tempo-B_ImpactoLocal: 0.5
+tempo-C_GlueWork: 0.67
+tempo-E_Overhead: 3.5
+---
+# 2026-12-22
+`
+	if err := os.WriteFile(filepath.Join(dailyDir, "2026-12-22.md"), []byte(dailyContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ta, err := AnalyzeTemporalWindow(tempVault, "2026-12-22", 7)
+	if err != nil {
+		t.Fatalf("AnalyzeTemporalWindow failed: %v", err)
+	}
+
+	report := &FullDreamReport{
+		Date:             "2026-12-22",
+		GeneratedAt:      time.Now().Format(time.RFC3339),
+		TemporalAnalysis: ta,
+	}
+	if err := UpdateDashboardMetricas(tempVault, report, 10); err != nil {
+		t.Fatalf("UpdateDashboardMetricas failed: %v", err)
+	}
+
+	dashData, err := os.ReadFile(filepath.Join(tempVault, "meta", "dashboard-metricas.md"))
+	if err != nil {
+		t.Fatalf("read dashboard failed: %v", err)
+	}
+	dash := string(dashData)
+	for _, want := range []string{"5.7h", "17.6%", "8.8%", "11.8%", "61.7%"} {
+		if !strings.Contains(dash, want) {
+			t.Errorf("expected dashboard to contain %q, got:\n%s", want, dash)
+		}
+	}
+	if strings.Contains(dash, "**[A]") && strings.Contains(dash, "0.0%") {
+		t.Errorf("expected non-zero archetype percentages in dashboard, got:\n%s", dash)
+	}
+}
+
+func TestDiscoverEmergingConcepts_FiltersNoiseAndLongProse(t *testing.T) {
+	tempVault := t.TempDir()
+	dailyDir := filepath.Join(tempVault, "daily")
+	_ = os.MkdirAll(dailyDir, 0750)
+	content := `# 2026-12-23
+
+## 🧠 Conhecimento & Descobertas
+- **Event Sourcing**: pattern for append-only state transitions across distributed services
+- Lock-Free RingBuffer
+- lock-free ringbuffer
+- [x] Read blog post about queues
+- [ ] Check benchmark numbers later
+- https://example.com/some/very/long/documentation/path
+- [aqui](https://example.com/doc)
+- This is a very long free-form prose sentence explaining what happened during the afternoon debugging session with [some external link](https://example.com/long) and lots of trailing context
+`
+	_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-23.md"), []byte(content), 0600)
+
+	concepts := DiscoverEmergingConcepts(tempVault, "2026-12-23")
+	if len(concepts) != 2 {
+		t.Fatalf("expected exactly 2 clean concepts, got %d: %+v", len(concepts), concepts)
+	}
+	if concepts[0].Title != "Event Sourcing" {
+		t.Errorf("expected first concept 'Event Sourcing', got %q", concepts[0].Title)
+	}
+	if concepts[1].Title != "Lock-Free RingBuffer" {
+		t.Errorf("expected second concept 'Lock-Free RingBuffer', got %q", concepts[1].Title)
+	}
+}
+
+func TestInduceKnowledgeSyntheses_CapsSlugLengthAndDeduplicates(t *testing.T) {
+	tempVault := t.TempDir()
+	sintesesDir := filepath.Join(tempVault, "notes", "sinteses")
+	_ = os.MkdirAll(sintesesDir, 0750)
+
+	report := &FullDreamReport{
+		Date: "2026-12-23",
+		EmergingConcepts: []EmergingConcept{
+			{
+				Title:   "Arquitetura de Observabilidade Distribuída: \"Métricas\" e Telemetria Avançada",
+				Context: "Notes on distributed observability.",
+			},
+		},
+		TemporalAnalysis: &TemporalWindowData{
+			TopSystems: []string{"kafka-producer (3)", "billing-gateway (2)"},
+		},
+	}
+
+	drafts1, err := InduceKnowledgeSyntheses(tempVault, report, true, false)
+	if err != nil {
+		t.Fatalf("first InduceKnowledgeSyntheses failed: %v", err)
+	}
+	if len(drafts1) != 2 {
+		t.Fatalf("expected 2 drafts, got %d: %+v", len(drafts1), drafts1)
+	}
+	if len(drafts1[0].Slug) > 60 {
+		t.Errorf("expected concept slug <= 60 chars, got %d (%q)", len(drafts1[0].Slug), drafts1[0].Slug)
+	}
+	if strings.HasSuffix(drafts1[0].Slug, "-") {
+		t.Errorf("slug must not end with hyphen: %q", drafts1[0].Slug)
+	}
+	wantPairSlug := "billing-gateway-kafka-producer-interoperabilidade"
+	if drafts1[1].Slug != wantPairSlug {
+		t.Errorf("expected canonical pair slug %q, got %q", wantPairSlug, drafts1[1].Slug)
+	}
+
+	// Verify YAML title is safely quoted (contains quotes/colon)
+	firstBytes, err := os.ReadFile(filepath.Join(tempVault, drafts1[0].CreatedPath))
+	if err != nil {
+		t.Fatalf("read first synthesis failed: %v", err)
+	}
+	if !strings.Contains(string(firstBytes), `title: "`) || strings.Contains(string(firstBytes), `""Métricas""`) {
+		t.Errorf("expected properly escaped YAML title, got:\n%s", string(firstBytes))
+	}
+
+	// Re-run with updated mention counts -> must NOT create duplicate files
+	report.TemporalAnalysis.TopSystems = []string{"billing-gateway (7)", "kafka-producer (5)"}
+	drafts2, err := InduceKnowledgeSyntheses(tempVault, report, true, false)
+	if err != nil {
+		t.Fatalf("second InduceKnowledgeSyntheses failed: %v", err)
+	}
+	for _, d := range drafts2 {
+		if d.CreatedPath != "" {
+			t.Errorf("expected no duplicate synthesis file on rerun, got CreatedPath=%q", d.CreatedPath)
+		}
+	}
+
+	entries, _ := os.ReadDir(sintesesDir)
+	if len(entries) != 2 {
+		t.Fatalf("expected exactly 2 synthesis files in notes/sinteses, got %d", len(entries))
+	}
+}
+
+func TestSyncMOCs_IdempotentWithBracketedTitles(t *testing.T) {
+	tempVault := t.TempDir()
+	sintesesDir := filepath.Join(tempVault, "notes", "sinteses")
+	_ = os.MkdirAll(sintesesDir, 0750)
+	_ = os.WriteFile(
+		filepath.Join(sintesesDir, "sample-note.md"),
+		[]byte("# 🌐 Síntese: [API Gateway](https://example.com) e [Auth]\n"),
+		0600,
+	)
+
+	if _, err := SyncMOCs(tempVault, true); err != nil {
+		t.Fatalf("first SyncMOCs failed: %v", err)
+	}
+	if _, err := SyncMOCs(tempVault, true); err != nil {
+		t.Fatalf("second SyncMOCs failed: %v", err)
+	}
+
+	mocBytes, err := os.ReadFile(filepath.Join(sintesesDir, "moc-sinteses.md"))
+	if err != nil {
+		t.Fatalf("read moc-sinteses.md failed: %v", err)
+	}
+	moc := string(mocBytes)
+	if count := strings.Count(moc, "sample-note.md"); count != 1 {
+		t.Fatalf("expected sample-note.md referenced exactly once in moc-sinteses.md, got %d:\n%s", count, moc)
+	}
+	if strings.Contains(moc, "[[") || strings.Contains(moc, "[API Gateway](") {
+		t.Errorf("expected sanitized link title without nested brackets, got:\n%s", moc)
+	}
+}

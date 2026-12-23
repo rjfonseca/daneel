@@ -1,4 +1,4 @@
-//nolint:revive // package comment not required
+//nolint:revive,misspell // package comment not required, Portuguese test fixtures
 package meetings
 
 import (
@@ -84,5 +84,84 @@ Discutimos a migração do Ingress para Gateway API no GKE e o rollout do cluste
 	// Verify original was cleaned from inbox
 	if _, err := os.Stat(meetFile); !os.IsNotExist(err) {
 		t.Errorf("expected original inbox file to be removed")
+	}
+}
+
+func TestMeetingsProcessor_DeduplicatesActionsFootersAndFiltersInvalidParticipants(t *testing.T) {
+	tempDir := t.TempDir()
+	inboxDir := filepath.Join(tempDir, "inbox")
+	peopleDir := filepath.Join(tempDir, "notes", "pessoas")
+	_ = os.MkdirAll(inboxDir, 0750)
+	_ = os.MkdirAll(peopleDir, 0750)
+
+	// Existing person profile indexed by email
+	adaProfile := `---
+type: person
+email: ada.lovelace@example.com
+---
+# 👤 Ada Lovelace
+
+## 🤝 Histórico de Interações
+`
+	_ = os.WriteFile(filepath.Join(peopleDir, "ada-lovelace.md"), []byte(adaProfile), 0600)
+
+	meetFile := filepath.Join(inboxDir, "Platform Sync - 2026-12-23 - Anotações do Gemini.md")
+	meetContent := `# Platform Sync
+
+Participantes: [ada.lovelace@example.com](mailto:ada.lovelace@example.com), [Alan Turing](mailto:alan@example.com), Alan Turing, [eng-backend@acme.corp](mailto:eng-backend@acme.corp), [Squad Platform](mailto:squad-platform@acme.corp), [Room Alpha](mailto:c_123@resource.calendar.google.com), [Gemini Notetaker](mailto:bot@example.com)
+
+### Resumo
+Discutimos a arquitetura do novo pipeline de eventos.
+
+Discutimos a arquitetura do novo pipeline de eventos.
+
+Você deve conferir as informações das anotações do Gemini, porque elas podem conter erros.
+
+### Próximas etapas sugeridas
+- Finalizar RFC de mensageria
+- Revisar alertas de SLO
+
+### Action Items
+- [ ] Finalizar RFC de mensageria
+- Publicar guia de migração
+
+Review Gemini notes for accuracy and double-check details.
+`
+	_ = os.WriteFile(meetFile, []byte(meetContent), 0600)
+
+	proc := NewProcessor(tempDir)
+	rep, err := proc.ProcessInbox(true)
+	if err != nil {
+		t.Fatalf("ProcessInbox failed: %v", err)
+	}
+	if rep.TotalProcessed != 1 {
+		t.Fatalf("expected 1 meeting processed, got %d", rep.TotalProcessed)
+	}
+
+	m := rep.Meetings[0]
+	if len(m.Participants) != 2 {
+		t.Fatalf("expected exactly 2 valid deduplicated participants (Ada Lovelace, Alan Turing), got %d: %#v", len(m.Participants), m.Participants)
+	}
+	if m.Participants[0] != "Ada Lovelace" || m.Participants[1] != "Alan Turing" {
+		t.Errorf("unexpected participants: %#v", m.Participants)
+	}
+
+	if len(m.ActionItems) != 3 {
+		t.Fatalf("expected 3 deduplicated action items, got %d: %#v", len(m.ActionItems), m.ActionItems)
+	}
+
+	savedBytes, err := os.ReadFile(filepath.Join(tempDir, m.SavedPath))
+	if err != nil {
+		t.Fatalf("failed to read archived meeting: %v", err)
+	}
+	saved := string(savedBytes)
+	if strings.Contains(strings.ToLower(saved), "anotações do gemini") || strings.Contains(strings.ToLower(saved), "review gemini notes") {
+		t.Errorf("expected Gemini disclaimer footers stripped, got:\n%s", saved)
+	}
+	if !strings.Contains(saved, "[Ada Lovelace](../../notes/pessoas/ada-lovelace.md)") {
+		t.Errorf("expected Ada resolved by email to profile link, got:\n%s", saved)
+	}
+	if count := strings.Count(saved, "Discutimos a arquitetura do novo pipeline de eventos."); count != 1 {
+		t.Errorf("expected deduplicated summary paragraph, got %d occurrences:\n%s", count, saved)
 	}
 }

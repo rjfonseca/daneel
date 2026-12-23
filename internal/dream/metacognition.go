@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,6 +132,25 @@ func RunMetacognitivePass(vaultRoot string, report *FullDreamReport, timings []S
 	return metaRep
 }
 
+var reCountSuffix = regexp.MustCompile(`\s*\(\d+\)\s*$`)
+
+func stripCountSuffix(s string) string {
+	return strings.TrimSpace(reCountSuffix.ReplaceAllString(strings.TrimSpace(s), ""))
+}
+
+func synthesisFileExists(vaultRoot, slug string) bool {
+	candidates := []string{
+		filepath.Join(vaultRoot, "notes", "sinteses", slug+".md"),
+		filepath.Join(vaultRoot, "inbox", "sintese-"+slug+".md"),
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // InduceKnowledgeSyntheses executes Phase 5 (active Zettelkasten cross-domain synthesis).
 func InduceKnowledgeSyntheses(vaultRoot string, report *FullDreamReport, autoFix bool, dryRun bool) ([]SynthesisDraft, error) {
 	var drafts []SynthesisDraft
@@ -139,10 +160,23 @@ func InduceKnowledgeSyntheses(vaultRoot string, report *FullDreamReport, autoFix
 		return drafts, nil
 	}
 
+	seenSlugs := make(map[string]bool)
+
 	// Strategy A: Connect emerging concept with active systems
 	for _, ec := range report.EmergingConcepts {
-		title := fmt.Sprintf("Síntese: %s e Arquitetura de Sistemas", ec.Title)
-		slug := slugifyText(ec.Title) + "-sintese-arquitetura"
+		cleanTitle := sanitizeMOCTitle(ec.Title)
+		baseSlug := boundedSlugify(cleanTitle, 38)
+		if len(baseSlug) < 3 {
+			continue
+		}
+		slug := boundedSlugify(baseSlug+"-sintese-arquitetura", 60)
+		if seenSlugs[slug] {
+			continue
+		}
+		seenSlugs[slug] = true
+
+		title := fmt.Sprintf("Síntese: %s e Arquitetura de Sistemas", cleanTitle)
+		desc := fmt.Sprintf("Síntese ativa induzida a partir do conceito emergente %s.", cleanTitle)
 		targetDir := filepath.Join(vaultRoot, "notes", "sinteses")
 		relPath := filepath.Join("notes", "sinteses", slug+".md")
 
@@ -152,7 +186,8 @@ func InduceKnowledgeSyntheses(vaultRoot string, report *FullDreamReport, autoFix
 		}
 
 		content := fmt.Sprintf(`---
-title: "%s"
+title: %s
+description: %s
 type: sintese
 status: draft
 draft: true
@@ -176,25 +211,23 @@ Síntese ativa de conhecimento induzida autonomamente pelo Daneel Dream Cycle a 
 ## 3. Próximos Passos
 - [ ] Revisar e validar conexões induzidas.
 - [ ] Promover para 'notes/arquitetura/' ou integrar no MOC temático.
-`, title, title, ec.Title, ec.Context)
+`, strconv.Quote(title), strconv.Quote(desc), title, cleanTitle, ec.Context)
 
 		draft := SynthesisDraft{
 			Title:         title,
 			Slug:          slug,
 			Category:      "notes/sinteses",
 			SourceDomains: []string{"daily", "notes/arquitetura"},
-			SourceNotes:   []string{ec.Title},
+			SourceNotes:   []string{cleanTitle},
 			DraftContent:  content,
 		}
 
-		if autoFix && !dryRun {
+		if autoFix && !dryRun && !synthesisFileExists(vaultRoot, slug) {
 			absTarget := filepath.Join(vaultRoot, relPath)
-			if _, err := os.Stat(absTarget); os.IsNotExist(err) {
-				if err := safefile.WriteFile(vaultRoot, absTarget, []byte(content), 0600); err != nil {
-					return drafts, fmt.Errorf("save synthesis: %w", err)
-				}
-				draft.CreatedPath = relPath
+			if err := safefile.WriteFile(vaultRoot, absTarget, []byte(content), 0600); err != nil {
+				return drafts, fmt.Errorf("save synthesis: %w", err)
 			}
+			draft.CreatedPath = relPath
 		}
 
 		drafts = append(drafts, draft)
@@ -205,19 +238,37 @@ Síntese ativa de conhecimento induzida autonomamente pelo Daneel Dream Cycle a 
 
 	// Strategy B: Cross-Domain Pair Synthesis if TopSystems >= 2 and drafts < 2
 	if len(drafts) < 2 && report.TemporalAnalysis != nil && len(report.TemporalAnalysis.TopSystems) >= 2 {
-		sys1 := report.TemporalAnalysis.TopSystems[0]
-		sys2 := report.TemporalAnalysis.TopSystems[1]
-		title := fmt.Sprintf("Síntese Arquitetural: Interoperabilidade %s e %s", strings.Title(sys1), strings.Title(sys2)) //nolint:staticcheck
-		slug := fmt.Sprintf("%s-%s-interoperabilidade", slugifyText(sys1), slugifyText(sys2))
-		targetDir := filepath.Join(vaultRoot, "notes", "sinteses")
-		relPath := filepath.Join("notes", "sinteses", slug+".md")
-
-		if _, err := os.Stat(targetDir); os.IsNotExist(err) {
-			relPath = filepath.Join("inbox", "sintese-"+slug+".md")
+		sys1 := stripCountSuffix(report.TemporalAnalysis.TopSystems[0])
+		sys2 := stripCountSuffix(report.TemporalAnalysis.TopSystems[1])
+		s1Slug := boundedSlugify(sys1, 20)
+		s2Slug := boundedSlugify(sys2, 20)
+		if s1Slug == "" || s2Slug == "" || s1Slug == s2Slug {
+			return drafts, nil
 		}
+		pair := []string{sys1, sys2}
+		slugPair := []string{s1Slug, s2Slug}
+		if s1Slug > s2Slug {
+			pair[0], pair[1] = pair[1], pair[0]
+			slugPair[0], slugPair[1] = slugPair[1], slugPair[0]
+		}
+		sort.Strings(slugPair)
+		slug := boundedSlugify(fmt.Sprintf("%s-%s-interoperabilidade", slugPair[0], slugPair[1]), 60)
+		if !seenSlugs[slug] {
+			seenSlugs[slug] = true
+			cleanSys1 := sanitizeMOCTitle(pair[0])
+			cleanSys2 := sanitizeMOCTitle(pair[1])
+			title := fmt.Sprintf("Síntese Arquitetural: Interoperabilidade %s e %s", strings.Title(cleanSys1), strings.Title(cleanSys2)) //nolint:staticcheck
+			desc := fmt.Sprintf("Síntese cruzada de interoperabilidade entre %s e %s.", cleanSys1, cleanSys2)
+			targetDir := filepath.Join(vaultRoot, "notes", "sinteses")
+			relPath := filepath.Join("notes", "sinteses", slug+".md")
 
-		content := fmt.Sprintf(`---
-title: "%s"
+			if _, err := os.Stat(targetDir); os.IsNotExist(err) {
+				relPath = filepath.Join("inbox", "sintese-"+slug+".md")
+			}
+
+			content := fmt.Sprintf(`---
+title: %s
+description: %s
 type: sintese
 status: draft
 draft: true
@@ -237,28 +288,27 @@ Análise de acoplamento, contratos e protocolos compartilhados entre %s e %s.
 ## 2. Pontos de Fricção e Oportunidades
 - Identificar dependências circulares ou duplicações de domínio.
 - Alinhar esquemas e observabilidade compartilhada.
-`, title, title, sys1, sys2, sys1, sys2)
+`, strconv.Quote(title), strconv.Quote(desc), title, cleanSys1, cleanSys2, cleanSys1, cleanSys2)
 
-		draft := SynthesisDraft{
-			Title:         title,
-			Slug:          slug,
-			Category:      "notes/sinteses",
-			SourceDomains: []string{"notes/sistemas", "notes/arquitetura"},
-			SourceNotes:   []string{sys1, sys2},
-			DraftContent:  content,
-		}
+			draft := SynthesisDraft{
+				Title:         title,
+				Slug:          slug,
+				Category:      "notes/sinteses",
+				SourceDomains: []string{"notes/sistemas", "notes/arquitetura"},
+				SourceNotes:   []string{cleanSys1, cleanSys2},
+				DraftContent:  content,
+			}
 
-		if autoFix && !dryRun {
-			absTarget := filepath.Join(vaultRoot, relPath)
-			if _, err := os.Stat(absTarget); os.IsNotExist(err) {
+			if autoFix && !dryRun && !synthesisFileExists(vaultRoot, slug) {
+				absTarget := filepath.Join(vaultRoot, relPath)
 				if err := safefile.WriteFile(vaultRoot, absTarget, []byte(content), 0600); err != nil {
 					return drafts, fmt.Errorf("save synthesis: %w", err)
 				}
 				draft.CreatedPath = relPath
 			}
-		}
 
-		drafts = append(drafts, draft)
+			drafts = append(drafts, draft)
+		}
 	}
 
 	return drafts, nil
@@ -369,10 +419,4 @@ Registro histórico e introspectivo das execuções do Dream Cycle, métricas de
 
 	newContent := existingContent + sb.String()
 	return safefile.WriteFile(vaultRoot, logPath, []byte(newContent), 0600)
-}
-
-func slugifyText(s string) string {
-	reg := regexp.MustCompile(`[^a-zA-Z0-9]+`)
-	slug := reg.ReplaceAllString(strings.ToLower(s), "-")
-	return strings.Trim(slug, "-")
 }
