@@ -52,6 +52,15 @@ var eveningCmd = &cobra.Command{
 		fmt.Printf("  • [D] Low Impact (tempo-D_LowImpact):     %.2fh\n", rep.HoursByCategory["D"])
 		fmt.Printf("  • [E] Overhead (tempo-E_Overhead):        %.2fh\n", rep.HoursByCategory["E"])
 
+		if len(rep.JiraAlerts) > 0 {
+			warnStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
+			fmt.Println()
+			fmt.Println(warnStyle.Render(fmt.Sprintf("🧹 Jira Board Hygiene Reminder (%d) — move completed tickets to Done or unblock before wrapping up:", len(rep.JiraAlerts))))
+			for _, ja := range rep.JiraAlerts {
+				fmt.Printf("  ! %s\n", ja.Message)
+			}
+		}
+
 		return nil
 	},
 }

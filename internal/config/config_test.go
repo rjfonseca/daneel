@@ -1002,3 +1002,40 @@ func TestEmbeddingsScopesAndDefaultEmbedRoutine(t *testing.T) {
 		t.Fatalf("unexpected embed routine config: %+v", embedItem)
 	}
 }
+
+func TestJiraConfig_FlaggedAndAgingThreshold(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	tempDir := t.TempDir()
+	cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+	yamlContent := `harvester:
+  jira:
+    domain: example.atlassian.net
+    email: ada@example.com
+    flagged_field_id: customfield_10021
+    in_review_max_business_days: 3
+    queries:
+      - name: "Meus Tickets Ativos"
+        jql: "assignee = currentUser() AND statusCategory != Done"
+        target_dir: "sources/jira/meus-ativos"
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadConfig(tempDir, cfgPath, false)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if loaded.Harvester.Jira == nil || loaded.Harvester.Jira.FlaggedFieldID != "customfield_10021" {
+		t.Fatalf("expected flagged_field_id=customfield_10021, got %+v", loaded.Harvester.Jira)
+	}
+	if got := loaded.GetInReviewMaxBusinessDays(); got != 3 {
+		t.Fatalf("expected GetInReviewMaxBusinessDays()=3, got %d", got)
+	}
+
+	// Empty config defaults to 2 business days
+	empty := &Config{}
+	if got := empty.GetInReviewMaxBusinessDays(); got != 2 {
+		t.Fatalf("expected default GetInReviewMaxBusinessDays()=2, got %d", got)
+	}
+}

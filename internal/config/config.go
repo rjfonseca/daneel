@@ -141,9 +141,19 @@ type JiraQuery struct { //nolint:revive
 }
 
 type JiraConfig struct { //nolint:revive
-	Domain  string      `yaml:"domain,omitempty" json:"domain,omitempty"`
-	Email   string      `yaml:"email,omitempty" json:"email,omitempty"`
-	Queries []JiraQuery `yaml:"queries,omitempty" json:"queries,omitempty"`
+	Domain                  string      `yaml:"domain,omitempty" json:"domain,omitempty"`
+	Email                   string      `yaml:"email,omitempty" json:"email,omitempty"`
+	FlaggedFieldID          string      `yaml:"flagged_field_id,omitempty" json:"flagged_field_id,omitempty"`
+	InReviewMaxBusinessDays int         `yaml:"in_review_max_business_days,omitempty" json:"in_review_max_business_days,omitempty"`
+	Queries                 []JiraQuery `yaml:"queries,omitempty" json:"queries,omitempty"`
+}
+
+// GetInReviewMaxBusinessDays returns the configured business-day threshold for stale In Review alerts (default: 2).
+func (c *Config) GetInReviewMaxBusinessDays() int {
+	if c != nil && c.Harvester.Jira != nil && c.Harvester.Jira.InReviewMaxBusinessDays > 0 {
+		return c.Harvester.Jira.InReviewMaxBusinessDays
+	}
+	return 2
 }
 
 type HarvestTarget struct { //nolint:revive

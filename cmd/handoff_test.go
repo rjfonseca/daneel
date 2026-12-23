@@ -175,3 +175,50 @@ func TestHandoffRecordCLI_PreservesCommasInActions(t *testing.T) {
 		t.Fatalf("expected intact comma-containing actions in summary, got: %#v", rep.AutonomousActions)
 	}
 }
+
+func TestHandoffSummaryCLI_SurfacesFlaggedJiraAlertsFirst(t *testing.T) {
+	tempVault := t.TempDir()
+	mocDir := filepath.Join(tempVault, "notes", "processos") //nolint:misspell // canonical vault path
+	jiraDir := filepath.Join(tempVault, "sources", "jira", "meus-ativos")
+	for _, d := range []string{mocDir, jiraDir} {
+		_ = os.MkdirAll(d, 0750)
+	}
+	_ = os.WriteFile(filepath.Join(mocDir, "moc-tickets-ativos.md"), []byte("## 🚀 Meus Tickets Ativos\n- [PROJ-77](../../sources/jira/meus-ativos/PROJ-77.md) [In Progress] 🚩 — Impediment\n"), 0600)
+	_ = os.WriteFile(filepath.Join(jiraDir, "PROJ-77.md"), []byte("---\ntype: source\nid: PROJ-77\nstatus: In Progress\nflagged: true\nupdated: 2026-12-20\n---\n# [PROJ-77] Impediment\n**Link:** [Visualizar no Jira](https://example.atlassian.net/browse/PROJ-77)\n"), 0600)
+
+	_ = dream.AppendHandoffEvent(tempVault, dream.HandoffEvent{
+		Kind:   dream.HandoffKindDreamCycle,
+		Date:   "2026-12-23",
+		Alerts: []string{"Regular dream alert"},
+	})
+
+	cfg = &config.Config{
+		VaultPath: tempVault,
+		Vault:     config.VaultConfig{Owner: "Ada Lovelace"},
+	}
+	handoffDate = "2026-12-23"
+	jsonOut = true
+	defer func() {
+		cfg = nil
+		handoffDate = ""
+		jsonOut = false
+	}()
+
+	sumOut, err := captureStdout(t, func() error {
+		return handoffSummaryCmd.RunE(handoffSummaryCmd, nil)
+	})
+	if err != nil {
+		t.Fatalf("handoff summary failed: %v", err)
+	}
+
+	var rep daily.MorningReport
+	if err := json.Unmarshal([]byte(sumOut), &rep); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if len(rep.JiraAlerts) != 1 || rep.JiraAlerts[0].Key != "PROJ-77" {
+		t.Fatalf("expected PROJ-77 in jira_alerts, got %+v", rep.JiraAlerts)
+	}
+	if len(rep.Alerts) < 2 || !strings.Contains(rep.Alerts[0], "PROJ-77") {
+		t.Fatalf("expected flagged Jira alert at top of alerts, got %#v", rep.Alerts)
+	}
+}

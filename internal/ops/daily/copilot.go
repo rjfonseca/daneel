@@ -21,21 +21,22 @@ import (
 
 // MorningReport captures the result of running the morning copilot primitive.
 type MorningReport struct {
-	Date              string   `json:"date"`
-	FilePath          string   `json:"file_path"`
-	Created           bool     `json:"created"`
-	WindowStart       string   `json:"window_start,omitempty"`
-	WindowEnd         string   `json:"window_end,omitempty"`
-	DreamCyclesCount  int      `json:"dream_cycles_count"`
-	EveningSummaries  []string `json:"evening_summaries,omitempty"`
-	ResolvedAlerts    []string `json:"resolved_alerts,omitempty"`
-	AutonomousActions []string `json:"autonomous_actions"`
-	InboxItems        []string `json:"inbox_items"`
-	Alerts            []string `json:"alerts"`
-	Suggestions       []string `json:"suggestions"`
-	BacklogP0         []string `json:"backlog_p0"`
-	BacklogP1         []string `json:"backlog_p1"`
-	IngestedMeetings  []string `json:"ingested_meetings,omitempty"`
+	Date              string            `json:"date"`
+	FilePath          string            `json:"file_path"`
+	Created           bool              `json:"created"`
+	WindowStart       string            `json:"window_start,omitempty"`
+	WindowEnd         string            `json:"window_end,omitempty"`
+	DreamCyclesCount  int               `json:"dream_cycles_count"`
+	EveningSummaries  []string          `json:"evening_summaries,omitempty"`
+	ResolvedAlerts    []string          `json:"resolved_alerts,omitempty"`
+	AutonomousActions []string          `json:"autonomous_actions"`
+	InboxItems        []string          `json:"inbox_items"`
+	Alerts            []string          `json:"alerts"`
+	JiraAlerts        []JiraTicketAlert `json:"jira_alerts,omitempty"`
+	Suggestions       []string          `json:"suggestions"`
+	BacklogP0         []string          `json:"backlog_p0"`
+	BacklogP1         []string          `json:"backlog_p1"`
+	IngestedMeetings  []string          `json:"ingested_meetings,omitempty"`
 }
 
 // MorningOptions configures RunMorningWithOptions behavior.
@@ -52,6 +53,7 @@ type EveningReport struct {
 	Updated         bool               `json:"updated"`
 	HoursByCategory map[string]float64 `json:"hours_by_category"`
 	TotalHours      float64            `json:"total_hours"`
+	JiraAlerts      []JiraTicketAlert  `json:"jira_alerts,omitempty"`
 }
 
 var (
@@ -142,8 +144,22 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 		autonomousActions = append(autonomousActions, fmt.Sprintf("%d active synthesis note(s) induced", len(agg.Syntheses)))
 	}
 
-	// Alerts (latest state only; resolved alerts already filtered out)
-	alerts := append([]string(nil), agg.Alerts...)
+	// Deterministic Jira board hygiene alerts (Flagged first, then stale In Review)
+	jiraAlerts := ScanActiveJiraAlerts(vaultRoot, cfg, now)
+	var alerts []string
+	alertSeen := make(map[string]bool)
+	for _, ja := range jiraAlerts {
+		if ja.Message != "" && !alertSeen[ja.Message] {
+			alertSeen[ja.Message] = true
+			alerts = append(alerts, ja.Message)
+		}
+	}
+	for _, a := range agg.Alerts {
+		if a != "" && !alertSeen[a] {
+			alertSeen[a] = true
+			alerts = append(alerts, a)
+		}
+	}
 
 	// Suggestions
 	suggestions := append([]string(nil), agg.Insights...)
@@ -216,6 +232,7 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 		AutonomousActions: autonomousActions,
 		InboxItems:        inboxItems,
 		Alerts:            alerts,
+		JiraAlerts:        jiraAlerts,
 		Suggestions:       suggestions,
 		BacklogP0:         backlogP0,
 		BacklogP1:         backlogP1,
@@ -259,9 +276,17 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 }
 
 // RunEvening reconciles explicit time annotations from the daily note body into YAML frontmatter.
-func RunEvening(vaultRoot string, dateStr string, cfg *config.Config) (*EveningReport, error) { //nolint:revive
+func RunEvening(vaultRoot string, dateStr string, cfg *config.Config) (*EveningReport, error) {
+	return RunEveningWithOptions(vaultRoot, dateStr, cfg, time.Now())
+}
+
+// RunEveningWithOptions reconciles daily telemetry and checks active Jira hygiene alerts relative to now.
+func RunEveningWithOptions(vaultRoot string, dateStr string, cfg *config.Config, now time.Time) (*EveningReport, error) { //nolint:revive
+	if now.IsZero() {
+		now = time.Now()
+	}
 	if dateStr == "" || dateStr == "today" {
-		dateStr = time.Now().Format("2006-01-02")
+		dateStr = now.Format("2006-01-02")
 	}
 
 	relPath := filepath.ToSlash(filepath.Join("daily", dateStr+".md"))
@@ -332,6 +357,7 @@ func RunEvening(vaultRoot string, dateStr string, cfg *config.Config) (*EveningR
 		FilePath:        relPath,
 		HoursByCategory: hoursByCat,
 		TotalHours:      totalHours,
+		JiraAlerts:      ScanActiveJiraAlerts(vaultRoot, cfg, now),
 	}
 
 	if totalHours > 0 {
