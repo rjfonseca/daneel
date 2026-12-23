@@ -59,9 +59,11 @@ type HealthReport struct {
 }
 
 const (
-	metaKeyLastSync        = "last_sync_at"
-	metaKeySourcesMigrated = "sources_migrated"
-	sourcesDBFileName      = "sources_index.db"
+	metaKeyLastSync         = "last_sync_at"
+	metaKeySourcesMigrated  = "sources_migrated"
+	metaKeyFTSSchemaVersion = "fts_schema_version"
+	currentFTSSchemaVersion = "2"
+	sourcesDBFileName       = "sources_index.db"
 )
 
 // Engine encapsulates the SQLite FTS5 search engine.
@@ -235,18 +237,6 @@ func initSchemaForDB(targetDB *sql.DB) error {
 			aliases TEXT,
 			mtime REAL
 		);`,
-		`CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
-			rel_path UNINDEXED,
-			title,
-			category,
-			scope,
-			note_type,
-			description,
-			tags,
-			headings,
-			content,
-			tokenize="porter unicode61"
-		);`,
 		`CREATE TABLE IF NOT EXISTS note_links (
 			source_rel_path TEXT,
 			target_rel_path TEXT,
@@ -299,14 +289,6 @@ func initSchemaForDB(targetDB *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_chunks_rel_path ON chunks(rel_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_chunks_pending_embed ON chunks(model) WHERE embedding IS NULL;`,
 		`CREATE INDEX IF NOT EXISTS idx_chunks_scope_dim ON chunks(scope, dim) WHERE embedding IS NOT NULL;`,
-		`CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-			rel_path UNINDEXED,
-			chunk_idx UNINDEXED,
-			scope UNINDEXED,
-			heading,
-			content,
-			tokenize="porter unicode61"
-		);`,
 	}
 
 	for _, q := range queries {
@@ -318,7 +300,179 @@ func initSchemaForDB(targetDB *sql.DB) error {
 	// Safe migration for existing databases without aliases column
 	_, _ = targetDB.Exec("ALTER TABLE notes_meta ADD COLUMN aliases TEXT;")
 
-	return nil
+	return ensureFTSSchemaV2(targetDB)
+}
+
+const (
+	createNotesFTSDDL = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+		rel_path UNINDEXED,
+		title,
+		category,
+		scope,
+		note_type,
+		description,
+		tags,
+		headings,
+		content,
+		tokenize="porter unicode61"
+	);`
+
+	createChunksFTSExternalDDL = `CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+		rel_path UNINDEXED,
+		chunk_idx UNINDEXED,
+		scope UNINDEXED,
+		heading,
+		content,
+		content='chunks',
+		content_rowid='id',
+		tokenize="porter unicode61"
+	);`
+)
+
+var chunksFTSTriggerDDLs = []string{
+	`CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+		INSERT INTO chunks_fts(rowid, rel_path, chunk_idx, scope, heading, content)
+		VALUES (new.id, new.rel_path, new.chunk_idx, new.scope, new.heading, new.content);
+	END;`,
+	`CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+		INSERT INTO chunks_fts(chunks_fts, rowid, rel_path, chunk_idx, scope, heading, content)
+		VALUES ('delete', old.id, old.rel_path, old.chunk_idx, old.scope, old.heading, old.content);
+	END;`,
+	`CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE OF rel_path, chunk_idx, scope, heading, content ON chunks BEGIN
+		INSERT INTO chunks_fts(chunks_fts, rowid, rel_path, chunk_idx, scope, heading, content)
+		VALUES ('delete', old.id, old.rel_path, old.chunk_idx, old.scope, old.heading, old.content);
+		INSERT INTO chunks_fts(rowid, rel_path, chunk_idx, scope, heading, content)
+		VALUES (new.id, new.rel_path, new.chunk_idx, new.scope, new.heading, new.content);
+	END;`,
+}
+
+func tableDDL(tx *sql.Tx, tableName string) (string, bool, error) {
+	var ddl string
+	err := tx.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, tableName).Scan(&ddl)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return ddl, true, nil
+}
+
+func ensureFTSSchemaV2(targetDB *sql.DB) error {
+	var schemaVer string
+	err := targetDB.QueryRow(`SELECT value FROM index_metadata WHERE key = ?`, metaKeyFTSSchemaVersion).Scan(&schemaVer)
+	if err == nil && schemaVer == currentFTSSchemaVersion {
+		if _, err := targetDB.Exec(createNotesFTSDDL); err != nil {
+			return err
+		}
+		if _, err := targetDB.Exec(createChunksFTSExternalDDL); err != nil {
+			return err
+		}
+		for _, tq := range chunksFTSTriggerDDLs {
+			if _, err := targetDB.Exec(tq); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	tx, err := targetDB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // safe to ignore rollback error
+
+	// 1. notes_fts: create if missing, or realign rowid to match notes_meta.rowid for legacy v1 DBs.
+	_, notesFTSExists, err := tableDDL(tx, "notes_fts")
+	if err != nil {
+		return err
+	}
+	if !notesFTSExists {
+		if _, err := tx.Exec(createNotesFTSDDL); err != nil {
+			return err
+		}
+	} else {
+		var notesFTSCount int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM notes_fts`).Scan(&notesFTSCount); err != nil {
+			return err
+		}
+		if notesFTSCount > 0 {
+			migQueries := []string{
+				`DROP TABLE IF EXISTS temp._notes_fts_mig;`,
+				`CREATE TEMP TABLE _notes_fts_mig AS
+					SELECT m.rowid AS target_rowid, f.rel_path, f.title, f.category, f.scope, f.note_type, f.description, f.tags, f.headings, f.content
+					FROM notes_fts f
+					JOIN notes_meta m ON f.rel_path = m.rel_path
+					WHERE f.rowid IN (SELECT MAX(rowid) FROM notes_fts GROUP BY rel_path);`,
+				`DELETE FROM notes_fts;`,
+				`INSERT INTO notes_fts(rowid, rel_path, title, category, scope, note_type, description, tags, headings, content)
+					SELECT target_rowid, rel_path, title, category, scope, note_type, description, tags, headings, content
+					FROM _notes_fts_mig;`,
+				`DROP TABLE temp._notes_fts_mig;`,
+			}
+			for _, mq := range migQueries {
+				if _, err := tx.Exec(mq); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	// 2. chunks_fts: migrate standalone v1 virtual table to external-content FTS5 backed by chunks(id).
+	chunksFTSDDL, chunksFTSExists, err := tableDDL(tx, "chunks_fts")
+	if err != nil {
+		return err
+	}
+	needsChunksRebuild := !chunksFTSExists || !strings.Contains(strings.ToLower(chunksFTSDDL), "content='chunks'")
+	if needsChunksRebuild {
+		dropQueries := []string{
+			`DROP TRIGGER IF EXISTS chunks_ai;`,
+			`DROP TRIGGER IF EXISTS chunks_ad;`,
+			`DROP TRIGGER IF EXISTS chunks_au;`,
+			`DROP TABLE IF EXISTS chunks_fts;`,
+		}
+		for _, dq := range dropQueries {
+			if _, err := tx.Exec(dq); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(createChunksFTSExternalDDL); err != nil {
+			return err
+		}
+		for _, tq := range chunksFTSTriggerDDLs {
+			if _, err := tx.Exec(tq); err != nil {
+				return err
+			}
+		}
+		var hasChunks bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM chunks)`).Scan(&hasChunks); err != nil {
+			return err
+		}
+		if hasChunks {
+			if _, err := tx.Exec(`INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); err != nil {
+				return err
+			}
+		}
+	} else {
+		for _, tq := range chunksFTSTriggerDDLs {
+			if _, err := tx.Exec(tq); err != nil {
+				return err
+			}
+		}
+	}
+
+	if _, err := tx.Exec(`
+		INSERT INTO index_metadata(key, value)
+		VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+	`, metaKeyFTSSchemaVersion, currentFTSSchemaVersion); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func cleanPersonName(title string) string {
@@ -342,16 +496,23 @@ func getExtraString(m map[string]interface{}, keys ...string) string {
 	return ""
 }
 
+type existingNoteInfo struct {
+	mtime float64
+	rowID int64
+}
+
 type fileTask struct {
 	absPath   string
 	relPath   string
 	mtimeUnix float64
+	rowID     int64
 	exists    bool
 }
 
 type parseResult struct {
 	note      *vault.Note
 	mtimeUnix float64
+	rowID     int64
 	exists    bool
 }
 
@@ -448,10 +609,7 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 		}
 		defer tx.Rollback() //nolint:errcheck // safe to ignore rollback error
 
-		if _, err := tx.ExecContext(ctx, "DELETE FROM notes_fts WHERE rel_path IN (SELECT rel_path FROM notes_meta WHERE scope = 'sources')"); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM chunks_fts WHERE rel_path IN (SELECT rel_path FROM notes_meta WHERE scope = 'sources')"); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM notes_fts WHERE rowid IN (SELECT rowid FROM notes_meta WHERE scope = 'sources')"); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM chunks WHERE rel_path IN (SELECT rel_path FROM notes_meta WHERE scope = 'sources')"); err != nil {
@@ -476,21 +634,21 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 	return e.setMetadata(ctx, e.db, metaKeySourcesMigrated, "1")
 }
 
-func loadExistingMTimes(ctx context.Context, targetDB *sql.DB) map[string]float64 {
-	existing := make(map[string]float64)
+func loadExistingNotes(ctx context.Context, targetDB *sql.DB) map[string]existingNoteInfo {
+	existing := make(map[string]existingNoteInfo)
 	if targetDB == nil {
 		return existing
 	}
-	rows, err := targetDB.QueryContext(ctx, "SELECT rel_path, mtime FROM notes_meta")
+	rows, err := targetDB.QueryContext(ctx, "SELECT rel_path, mtime, rowid FROM notes_meta")
 	if err != nil {
 		return existing
 	}
 	defer rows.Close() //nolint:errcheck,gosec // fully read or safe to ignore
 	for rows.Next() {
 		var p string
-		var mt float64
-		if err := rows.Scan(&p, &mt); err == nil {
-			existing[p] = mt
+		var info existingNoteInfo
+		if err := rows.Scan(&p, &info.mtime, &info.rowID); err == nil {
+			existing[p] = info
 		}
 	}
 	return existing
@@ -500,7 +658,7 @@ func (e *Engine) writeBatchToDB(
 	ctx context.Context,
 	targetDB *sql.DB,
 	results []parseResult,
-	existingMTimes map[string]float64,
+	existingNotes map[string]existingNoteInfo,
 	currentFiles map[string]bool,
 	scannedDirs []string,
 ) (indexed int, updated int, err error) {
@@ -522,22 +680,23 @@ func (e *Engine) writeBatchToDB(
 			tags=excluded.tags,
 			headings=excluded.headings,
 			aliases=excluded.aliases,
-			mtime=excluded.mtime;
+			mtime=excluded.mtime
+		RETURNING rowid;
 	`)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer stmtInsertMeta.Close() //nolint:errcheck,gosec // fully read or safe to ignore
 
-	stmtDelFTS, err := tx.PrepareContext(ctx, "DELETE FROM notes_fts WHERE rel_path = ?")
+	stmtDelFTS, err := tx.PrepareContext(ctx, "DELETE FROM notes_fts WHERE rowid = ?")
 	if err != nil {
 		return 0, 0, err
 	}
 	defer stmtDelFTS.Close() //nolint:errcheck,gosec // fully read or safe to ignore
 
 	stmtInsertFTS, err := tx.PrepareContext(ctx, `
-		INSERT INTO notes_fts(rel_path, title, category, scope, note_type, description, tags, headings, content)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+		INSERT INTO notes_fts(rowid, rel_path, title, category, scope, note_type, description, tags, headings, content)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 	`)
 	if err != nil {
 		return 0, 0, err
@@ -588,18 +747,22 @@ func (e *Engine) writeBatchToDB(
 		headingsStr := strings.Join(n.Headings, " | ")
 		aliasesStr := strings.Join(n.Aliases, " | ")
 
-		_, err = stmtInsertMeta.ExecContext(ctx, n.RelPath, n.Title, n.Category, n.Scope, n.NoteType, n.Description, tagsStr, headingsStr, aliasesStr, res.mtimeUnix)
+		var metaRowID int64
+		err = stmtInsertMeta.QueryRowContext(ctx, n.RelPath, n.Title, n.Category, n.Scope, n.NoteType, n.Description, tagsStr, headingsStr, aliasesStr, res.mtimeUnix).Scan(&metaRowID)
 		if err != nil {
 			continue
 		}
 
 		if res.exists {
-			_, _ = stmtDelFTS.ExecContext(ctx, n.RelPath)
+			_, _ = stmtDelFTS.ExecContext(ctx, res.rowID)
+			if res.rowID != metaRowID {
+				_, _ = stmtDelFTS.ExecContext(ctx, metaRowID)
+			}
 			_, _ = stmtDelLinks.ExecContext(ctx, n.RelPath)
 			_, _ = stmtDelPeople.ExecContext(ctx, n.RelPath)
 		}
 
-		_, _ = stmtInsertFTS.ExecContext(ctx, n.RelPath, n.Title, n.Category, n.Scope, n.NoteType, n.Description, tagsStr, headingsStr, n.Body)
+		_, _ = stmtInsertFTS.ExecContext(ctx, metaRowID, n.RelPath, n.Title, n.Category, n.Scope, n.NoteType, n.Description, tagsStr, headingsStr, n.Body)
 
 		for _, l := range n.Links {
 			_, _ = stmtInsertLink.ExecContext(ctx, l.SourceRelPath, l.TargetRelPath, l.LinkText)
@@ -613,7 +776,7 @@ func (e *Engine) writeBatchToDB(
 			_, _ = stmtInsertPeople.ExecContext(ctx, n.RelPath, cleanName, role, squad, email, aliasesStr, res.mtimeUnix)
 		}
 
-		if err := syncNoteChunksTx(ctx, tx, n, res.mtimeUnix); err != nil {
+		if err := syncNoteChunksTx(ctx, tx, n, res.mtimeUnix, res.exists); err != nil {
 			return 0, 0, err
 		}
 
@@ -625,14 +788,13 @@ func (e *Engine) writeBatchToDB(
 	}
 
 	if len(scannedDirs) > 0 {
-		for p := range existingMTimes {
+		for p, info := range existingNotes {
 			if pathInScannedDirs(p, scannedDirs) && !currentFiles[p] {
 				_, _ = tx.ExecContext(ctx, "DELETE FROM notes_meta WHERE rel_path = ?", p)
-				_, _ = stmtDelFTS.ExecContext(ctx, p)
+				_, _ = stmtDelFTS.ExecContext(ctx, info.rowID)
 				_, _ = stmtDelLinks.ExecContext(ctx, p)
 				_, _ = stmtDelPeople.ExecContext(ctx, p)
 				_, _ = tx.ExecContext(ctx, "DELETE FROM chunks WHERE rel_path = ?", p)
-				_, _ = tx.ExecContext(ctx, "DELETE FROM chunks_fts WHERE rel_path = ?", p)
 			}
 		}
 	}
@@ -677,9 +839,9 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 		}
 	}
 
-	// 1. Load existing mtime maps from DB(s)
-	existingMain := loadExistingMTimes(ctx, e.db)
-	var existingSources map[string]float64
+	// 1. Load existing mtime/rowid maps from DB(s)
+	existingMain := loadExistingNotes(ctx, e.db)
+	var existingSources map[string]existingNoteInfo
 	var sourcesDB *sql.DB
 	if needsSourcesCheck && (e.sourcesDB != nil || e.sourcesDBExistsOnDisk()) {
 		var openErr error
@@ -687,9 +849,9 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 		if openErr != nil {
 			return 0, 0, openErr
 		}
-		existingSources = loadExistingMTimes(ctx, sourcesDB)
+		existingSources = loadExistingNotes(ctx, sourcesDB)
 	} else {
-		existingSources = make(map[string]float64)
+		existingSources = make(map[string]existingNoteInfo)
 	}
 
 	mainCurrentFiles := make(map[string]bool)
@@ -742,18 +904,18 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 			relPath = filepath.ToSlash(relPath)
 
 			mtimeUnix := float64(info.ModTime().UnixNano()) / 1e9
-			var dbMTime float64
+			var dbInfo existingNoteInfo
 			var exists bool
 			if isSourcesPath(relPath) {
 				sourcesCurrentFiles[relPath] = true
-				dbMTime, exists = existingSources[relPath]
+				dbInfo, exists = existingSources[relPath]
 			} else {
 				mainCurrentFiles[relPath] = true
-				dbMTime, exists = existingMain[relPath]
+				dbInfo, exists = existingMain[relPath]
 			}
 
 			// If file hasn't changed, skip parsing!
-			if !force && exists && (dbMTime == mtimeUnix || int64(dbMTime) == int64(mtimeUnix)) {
+			if !force && exists && (dbInfo.mtime == mtimeUnix || int64(dbInfo.mtime) == int64(mtimeUnix)) {
 				return nil
 			}
 
@@ -761,6 +923,7 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 				absPath:   path,
 				relPath:   relPath,
 				mtimeUnix: mtimeUnix,
+				rowID:     dbInfo.rowID,
 				exists:    exists,
 			})
 			return nil
@@ -801,7 +964,7 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 						select {
 						case <-ctx.Done():
 							return
-						case resCh <- parseResult{note: n, mtimeUnix: t.mtimeUnix, exists: t.exists}:
+						case resCh <- parseResult{note: n, mtimeUnix: t.mtimeUnix, rowID: t.rowID, exists: t.exists}:
 						}
 					}
 				}
@@ -903,10 +1066,14 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // safe to ignore rollback error
 
+	var oldRowID int64
+	exists := tx.QueryRowContext(ctx, "SELECT rowid FROM notes_meta WHERE rel_path = ?", note.RelPath).Scan(&oldRowID) == nil
+
 	aliasesStr := strings.Join(note.Aliases, " | ")
 
 	// 1. Upsert Meta
-	_, err = tx.ExecContext(ctx, `
+	var metaRowID int64
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO notes_meta(rel_path, title, category, scope, note_type, description, tags, headings, aliases, mtime)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(rel_path) DO UPDATE SET
@@ -918,9 +1085,10 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 			tags=excluded.tags,
 			headings=excluded.headings,
 			aliases=excluded.aliases,
-			mtime=excluded.mtime;
+			mtime=excluded.mtime
+		RETURNING rowid;
 	`, note.RelPath, note.Title, note.Category, note.Scope, note.NoteType, note.Description,
-		strings.Join(note.Tags, ","), strings.Join(note.Headings, "|"), aliasesStr, mtimeUnix)
+		strings.Join(note.Tags, ","), strings.Join(note.Headings, "|"), aliasesStr, mtimeUnix).Scan(&metaRowID)
 	if err != nil {
 		return err
 	}
@@ -943,19 +1111,26 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 		`, note.RelPath, cleanName, role, squad, email, aliasesStr, mtimeUnix)
 	}
 
-	// 2. Refresh FTS
-	_, _ = tx.ExecContext(ctx, "DELETE FROM notes_fts WHERE rel_path = ?", note.RelPath)
+	// 2. Refresh FTS by rowid (skip deletes for brand-new notes)
+	if exists {
+		_, _ = tx.ExecContext(ctx, "DELETE FROM notes_fts WHERE rowid = ?", oldRowID)
+		if oldRowID != metaRowID {
+			_, _ = tx.ExecContext(ctx, "DELETE FROM notes_fts WHERE rowid = ?", metaRowID)
+		}
+	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO notes_fts(rel_path, title, category, scope, note_type, description, tags, headings, content)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-	`, note.RelPath, note.Title, note.Category, note.Scope, note.NoteType, note.Description,
+		INSERT INTO notes_fts(rowid, rel_path, title, category, scope, note_type, description, tags, headings, content)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+	`, metaRowID, note.RelPath, note.Title, note.Category, note.Scope, note.NoteType, note.Description,
 		strings.Join(note.Tags, " "), strings.Join(note.Headings, " "), note.Content)
 	if err != nil {
 		return err
 	}
 
 	// 3. Refresh Links
-	_, _ = tx.ExecContext(ctx, "DELETE FROM note_links WHERE source_rel_path = ?", note.RelPath)
+	if exists {
+		_, _ = tx.ExecContext(ctx, "DELETE FROM note_links WHERE source_rel_path = ?", note.RelPath)
+	}
 	for _, l := range note.Links {
 		_, _ = tx.ExecContext(ctx, `
 			INSERT INTO note_links(source_rel_path, target_rel_path, link_text)
@@ -964,7 +1139,7 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 	}
 
 	// 4. Refresh Chunks (preserving embeddings for unchanged content_hash)
-	if err := syncNoteChunksTx(ctx, tx, note, mtimeUnix); err != nil {
+	if err := syncNoteChunksTx(ctx, tx, note, mtimeUnix, exists); err != nil {
 		return err
 	}
 
@@ -977,37 +1152,40 @@ type preservedEmbedding struct {
 	dim       int
 }
 
-func syncNoteChunksTx(ctx context.Context, tx *sql.Tx, n *vault.Note, mtimeUnix float64) error {
-	preserved := make(map[string]preservedEmbedding)
-	rows, err := tx.QueryContext(ctx, `
-		SELECT content_hash, embedding, model, dim
-		FROM chunks
-		WHERE rel_path = ? AND embedding IS NOT NULL
-	`, n.RelPath)
-	if err == nil {
-		for rows.Next() {
-			var hash string
-			var emb []byte
-			var model string
-			var dim int
-			if scanErr := rows.Scan(&hash, &emb, &model, &dim); scanErr == nil && hash != "" && len(emb) > 0 {
-				embCopy := make([]byte, len(emb))
-				copy(embCopy, emb)
-				preserved[hash] = preservedEmbedding{
-					embedding: embCopy,
-					model:     model,
-					dim:       dim,
+func syncNoteChunksTx(ctx context.Context, tx *sql.Tx, n *vault.Note, mtimeUnix float64, exists bool) error {
+	var preserved map[string]preservedEmbedding
+	if exists {
+		preserved = make(map[string]preservedEmbedding)
+		hasOldChunks := false
+		rows, err := tx.QueryContext(ctx, `
+			SELECT content_hash, embedding, model, dim
+			FROM chunks
+			WHERE rel_path = ?
+		`, n.RelPath)
+		if err == nil {
+			for rows.Next() {
+				hasOldChunks = true
+				var hash string
+				var emb []byte
+				var model string
+				var dim int
+				if scanErr := rows.Scan(&hash, &emb, &model, &dim); scanErr == nil && hash != "" && len(emb) > 0 {
+					embCopy := make([]byte, len(emb))
+					copy(embCopy, emb)
+					preserved[hash] = preservedEmbedding{
+						embedding: embCopy,
+						model:     model,
+						dim:       dim,
+					}
 				}
 			}
+			rows.Close() //nolint:errcheck,gosec
 		}
-		rows.Close() //nolint:errcheck,gosec
-	}
-
-	if _, err := tx.ExecContext(ctx, "DELETE FROM chunks WHERE rel_path = ?", n.RelPath); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM chunks_fts WHERE rel_path = ?", n.RelPath); err != nil {
-		return err
+		if hasOldChunks {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM chunks WHERE rel_path = ?", n.RelPath); err != nil {
+				return err
+			}
+		}
 	}
 
 	body := n.Body
@@ -1028,15 +1206,6 @@ func syncNoteChunksTx(ctx context.Context, tx *sql.Tx, n *vault.Note, mtimeUnix 
 	}
 	defer stmtChunk.Close() //nolint:errcheck,gosec
 
-	stmtFTS, err := tx.PrepareContext(ctx, `
-		INSERT INTO chunks_fts(rel_path, chunk_idx, scope, heading, content)
-		VALUES (?, ?, ?, ?, ?)
-	`)
-	if err != nil {
-		return err
-	}
-	defer stmtFTS.Close() //nolint:errcheck,gosec
-
 	for _, c := range chunks {
 		var embVal interface{}
 		modelVal := ""
@@ -1048,9 +1217,6 @@ func syncNoteChunksTx(ctx context.Context, tx *sql.Tx, n *vault.Note, mtimeUnix 
 		}
 
 		if _, err := stmtChunk.ExecContext(ctx, c.RelPath, c.ChunkIdx, n.Scope, c.Heading, c.Content, c.ContentHash, embVal, modelVal, dimVal, mtimeUnix); err != nil {
-			return err
-		}
-		if _, err := stmtFTS.ExecContext(ctx, c.RelPath, c.ChunkIdx, n.Scope, c.Heading, c.Content); err != nil {
 			return err
 		}
 	}
