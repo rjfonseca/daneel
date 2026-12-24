@@ -33,6 +33,27 @@ type CategoryConfig struct {
 	Desc  string `yaml:"desc" json:"desc"`
 }
 
+// VaultPathsConfig defines optional vault-relative overrides for standard folders and canonical notes.
+type VaultPathsConfig struct {
+	People           string `yaml:"people,omitempty" json:"people,omitempty"`
+	Systems          string `yaml:"systems,omitempty" json:"systems,omitempty"`
+	SystemsMOC       string `yaml:"systems_moc,omitempty" json:"systems_moc,omitempty"`
+	Syntheses        string `yaml:"syntheses,omitempty" json:"syntheses,omitempty"`
+	Processes        string `yaml:"processes,omitempty" json:"processes,omitempty"`
+	ActiveTicketsMOC string `yaml:"active_tickets_moc,omitempty" json:"active_tickets_moc,omitempty"`
+	Organization     string `yaml:"organization,omitempty" json:"organization,omitempty"`
+	WorkspaceMOC     string `yaml:"workspace_moc,omitempty" json:"workspace_moc,omitempty"`
+	Career           string `yaml:"career,omitempty" json:"career,omitempty"`
+	Evaluations      string `yaml:"evaluations,omitempty" json:"evaluations,omitempty"`
+	WeeklySummary    string `yaml:"weekly_summary,omitempty" json:"weekly_summary,omitempty"`
+	Meetings         string `yaml:"meetings,omitempty" json:"meetings,omitempty"`
+	Guides           string `yaml:"guides,omitempty" json:"guides,omitempty"`
+	EvolutionLog     string `yaml:"evolution_log,omitempty" json:"evolution_log,omitempty"`
+	LearningsGuide   string `yaml:"learnings_guide,omitempty" json:"learnings_guide,omitempty"`
+	MetricsDashboard string `yaml:"metrics_dashboard,omitempty" json:"metrics_dashboard,omitempty"`
+	MasterMOC        string `yaml:"master_moc,omitempty" json:"master_moc,omitempty"`
+}
+
 // VaultConfig defines core vault identity, categories, and indexed folders.
 type VaultConfig struct {
 	Title       string           `yaml:"title,omitempty" json:"title,omitempty"`
@@ -41,6 +62,7 @@ type VaultConfig struct {
 	Squad       string           `yaml:"squad,omitempty" json:"squad,omitempty"`
 	IndexedDirs []string         `yaml:"indexed_dirs,omitempty" json:"indexed_dirs,omitempty"`
 	Categories  []CategoryConfig `yaml:"categories,omitempty" json:"categories,omitempty"`
+	Paths       VaultPathsConfig `yaml:"paths,omitempty" json:"paths,omitempty"`
 }
 
 // WorkspaceConfig defines local code directories and git parameters.

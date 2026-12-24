@@ -56,7 +56,6 @@ This directory contains the **Architectural Decision Records (ADRs)** for the Da
 | [ADR 0046](0046-contextual-constellation-zoom-exit-canonical-sectors-and-label-decluttering.md) | Contextual Constellation Dimming + Zoom-Out, Canonical Sectors & Label Decluttering | Accepted | 2026-11-25 |
 | [ADR 0047](0047-indexed-rowid-fts5-and-background-embedding-convergence.md) | RowID-Indexed FTS5 Schema v2, Fast Incremental Defaults, and Background Embedding Convergence | Accepted | 2026-12-23 |
 | [ADR 0048](0048-jira-flagged-and-in-review-aging-alerts.md) | Jira Flagged Impediment Tracking and In Review Aging Alerts | Accepted | 2026-12-23 |
-| [ADR 0049](0049-english-first-vault-conventions-and-legacy-fallbacks.md) | English-First Vault Conventions and Legacy Portuguese Fallbacks | Accepted | 2026-12-24 |
 
 ## Mandatory ADR Invariant
 

@@ -4,10 +4,68 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+type vaultPathsFile struct {
+	VaultPath string `yaml:"vault_path"`
+	Vault     struct {
+		Paths VaultPathsConfig `yaml:"paths"`
+	} `yaml:"vault"`
+}
+
+func loadVaultPaths(vaultRoot string) VaultPathsConfig {
+	if vaultRoot == "" {
+		return VaultPathsConfig{}
+	}
+	localCfg := filepath.Join(vaultRoot, ".daneel.yaml")
+	if data, err := os.ReadFile(localCfg); err == nil { //nolint:gosec // intentional vault config path
+		var parsed vaultPathsFile
+		if err := yaml.Unmarshal(data, &parsed); err == nil {
+			return parsed.Vault.Paths
+		}
+		return VaultPathsConfig{}
+	}
+
+	globalCfg := GlobalConfigFile()
+	if data, err := os.ReadFile(globalCfg); err == nil { //nolint:gosec // intentional global config path
+		var parsed vaultPathsFile
+		if err := yaml.Unmarshal(data, &parsed); err == nil && parsed.VaultPath != "" {
+			if filepath.Clean(expandHome(parsed.VaultPath)) == filepath.Clean(vaultRoot) {
+				return parsed.Vault.Paths
+			}
+		}
+	}
+	return VaultPathsConfig{}
+}
+
+// sanitizeVaultRelPath normalizes a user-configured vault-relative path and rejects
+// empty strings, absolute paths, and parent-directory ("..") traversal segments.
+func sanitizeVaultRelPath(p string) string {
+	s := strings.TrimSpace(p)
+	if s == "" {
+		return ""
+	}
+	if filepath.IsAbs(s) || strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\`) {
+		return ""
+	}
+	s = strings.ReplaceAll(s, `\`, "/")
+	for _, seg := range strings.Split(s, "/") {
+		if seg == ".." {
+			return ""
+		}
+	}
+	cleaned := strings.Trim(strings.TrimPrefix(path.Clean(s), "./"), "/")
+	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return ""
+	}
+	return cleaned
+}
 
 // ResolveExistingOrCanonical returns the canonical English relative path if it exists on disk,
 // otherwise the first legacy Portuguese relative path that exists on disk,
@@ -62,13 +120,41 @@ func pathExists(vaultRoot, rel string) bool {
 	return err == nil
 }
 
+func resolveMOCWithParentOverride(vaultRoot, explicitOverride, parentOverride, defaultFileName, canonical, legacy, legacyParentDir, canonicalParentDir string) string {
+	if o := sanitizeVaultRelPath(explicitOverride); o != "" {
+		return o
+	}
+	if p := sanitizeVaultRelPath(parentOverride); p != "" {
+		return path.Join(p, defaultFileName)
+	}
+	if vaultRoot == "" {
+		return canonical
+	}
+	if pathExists(vaultRoot, canonical) {
+		return canonical
+	}
+	if pathExists(vaultRoot, legacy) {
+		return legacy
+	}
+	if pathExists(vaultRoot, legacyParentDir) && !pathExists(vaultRoot, canonicalParentDir) {
+		return legacy
+	}
+	return canonical
+}
+
 // PeopleDir returns the resolved relative path for people profiles.
 func PeopleDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).People); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/people", "notes/pessoas", "meta/pessoas")
 }
 
 // AllPeopleDirs returns all existing absolute people directories in priority order.
 func AllPeopleDirs(vaultRoot string) []string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).People); o != "" {
+		return ResolveExistingDirs(vaultRoot, o, "notes/people", "notes/pessoas", "meta/pessoas")
+	}
 	return ResolveExistingDirs(vaultRoot, "notes/people", "notes/pessoas", "meta/pessoas")
 }
 
@@ -81,6 +167,18 @@ func IsPeoplePath(relPath string) bool {
 		strings.HasPrefix(p, "meta/pessoas/")
 }
 
+// IsPeoplePathForVault reports whether relPath belongs to a configured, canonical, or legacy people directory.
+func IsPeoplePathForVault(vaultRoot, relPath string) bool {
+	if IsPeoplePath(relPath) {
+		return true
+	}
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).People); o != "" {
+		p := strings.TrimPrefix(filepath.ToSlash(relPath), "./")
+		return strings.HasPrefix(p, o+"/")
+	}
+	return false
+}
+
 // IsPeopleMOC reports whether filename matches the canonical or legacy people MOC.
 func IsPeopleMOC(filename string) bool {
 	base := strings.ToLower(filepath.Base(filename))
@@ -89,107 +187,117 @@ func IsPeopleMOC(filename string) bool {
 
 // SystemsDir returns the resolved relative path for system notes.
 func SystemsDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Systems); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/systems", "notes/sistemas")
 }
 
 // SystemsMOCPath returns the resolved relative path for the systems Map of Content.
 func SystemsMOCPath(vaultRoot string) string {
-	const canonical = "notes/systems/moc-systems.md"
-	const legacy = "notes/sistemas/moc-sistemas.md"
-	if vaultRoot == "" {
-		return canonical
-	}
-	if pathExists(vaultRoot, canonical) {
-		return canonical
-	}
-	if pathExists(vaultRoot, legacy) {
-		return legacy
-	}
-	if pathExists(vaultRoot, "notes/sistemas") && !pathExists(vaultRoot, "notes/systems") {
-		return legacy
-	}
-	return canonical
+	vp := loadVaultPaths(vaultRoot)
+	return resolveMOCWithParentOverride(
+		vaultRoot,
+		vp.SystemsMOC,
+		vp.Systems,
+		"moc-systems.md",
+		"notes/systems/moc-systems.md",
+		"notes/sistemas/moc-sistemas.md",
+		"notes/sistemas",
+		"notes/systems",
+	)
 }
 
 // SynthesesDir returns the resolved relative path for Dream Cycle synthesis notes.
 func SynthesesDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Syntheses); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/syntheses", "notes/sinteses")
 }
 
 // ProcessesDir returns the resolved relative path for processes notes.
 func ProcessesDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Processes); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/processes", "notes/processos") //nolint:misspell // legacy Portuguese vault fallback
 }
 
 // ActiveTicketsMOCPath returns the resolved relative path for the active Jira tickets MOC.
 func ActiveTicketsMOCPath(vaultRoot string) string {
-	const canonical = "notes/processes/moc-active-tickets.md"
-	const legacy = "notes/processos/moc-tickets-ativos.md" //nolint:misspell // legacy Portuguese vault fallback
-	if vaultRoot == "" {
-		return canonical
-	}
-	if pathExists(vaultRoot, canonical) {
-		return canonical
-	}
-	if pathExists(vaultRoot, legacy) {
-		return legacy
-	}
-	if pathExists(vaultRoot, "notes/processos") && !pathExists(vaultRoot, "notes/processes") { //nolint:misspell // legacy Portuguese vault fallback
-		return legacy
-	}
-	return canonical
+	vp := loadVaultPaths(vaultRoot)
+	return resolveMOCWithParentOverride(
+		vaultRoot,
+		vp.ActiveTicketsMOC,
+		vp.Processes,
+		"moc-active-tickets.md",
+		"notes/processes/moc-active-tickets.md",
+		"notes/processos/moc-tickets-ativos.md", //nolint:misspell // legacy Portuguese vault fallback
+		"notes/processos",                       //nolint:misspell // legacy Portuguese vault fallback
+		"notes/processes",
+	)
 }
 
 // OrganizationDir returns the resolved relative path for organization notes.
 func OrganizationDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Organization); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/organization", "notes/organizacao")
 }
 
 // WorkspaceMOCPath returns the resolved relative path for the workspace repositories MOC.
 func WorkspaceMOCPath(vaultRoot string) string {
-	const canonical = "notes/organization/moc-workspace-work.md"
-	const legacy = "notes/organizacao/moc-workspace-work.md"
-	if vaultRoot == "" {
-		return canonical
-	}
-	if pathExists(vaultRoot, canonical) {
-		return canonical
-	}
-	if pathExists(vaultRoot, legacy) {
-		return legacy
-	}
-	if pathExists(vaultRoot, "notes/organizacao") && !pathExists(vaultRoot, "notes/organization") {
-		return legacy
-	}
-	return canonical
+	vp := loadVaultPaths(vaultRoot)
+	return resolveMOCWithParentOverride(
+		vaultRoot,
+		vp.WorkspaceMOC,
+		vp.Organization,
+		"moc-workspace-work.md",
+		"notes/organization/moc-workspace-work.md",
+		"notes/organizacao/moc-workspace-work.md",
+		"notes/organizacao",
+		"notes/organization",
+	)
 }
 
 // CareerDir returns the resolved relative path for career notes.
 func CareerDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Career); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/career", "notes/carreira", "meta/carreira")
 }
 
 // EvaluationsDir returns the resolved relative path for performance evaluations.
 func EvaluationsDir(vaultRoot string) string {
-	const canonical = "notes/career/evaluations"
-	const legacy = "notes/carreira/avaliacoes"
-	if vaultRoot == "" {
-		return canonical
-	}
-	if pathExists(vaultRoot, canonical) {
-		return canonical
-	}
-	if pathExists(vaultRoot, legacy) {
-		return legacy
-	}
-	if pathExists(vaultRoot, "notes/carreira") && !pathExists(vaultRoot, "notes/career") {
-		return legacy
-	}
-	return canonical
+	vp := loadVaultPaths(vaultRoot)
+	return resolveMOCWithParentOverride(
+		vaultRoot,
+		vp.Evaluations,
+		vp.Career,
+		"evaluations",
+		"notes/career/evaluations",
+		"notes/carreira/avaliacoes",
+		"notes/carreira",
+		"notes/career",
+	)
 }
 
 // WeeklySummaryPath returns the resolved relative path for the weekly summary / active backlog note.
 func WeeklySummaryPath(vaultRoot string, year int) string {
+	vp := loadVaultPaths(vaultRoot)
+	if vp.WeeklySummary != "" {
+		replaced := strings.ReplaceAll(vp.WeeklySummary, "{{year}}", strconv.Itoa(year))
+		if o := sanitizeVaultRelPath(replaced); o != "" {
+			return o
+		}
+	}
+	if p := sanitizeVaultRelPath(vp.Career); p != "" {
+		return path.Join(p, fmt.Sprintf("weekly-summary-%d.md", year))
+	}
+
 	canonical := fmt.Sprintf("notes/career/weekly-summary-%d.md", year)
 	legacy := []string{
 		"notes/career/weekly-summary.md",
@@ -198,8 +306,8 @@ func WeeklySummaryPath(vaultRoot string, year int) string {
 	}
 	if year != 2026 {
 		legacy = append(legacy,
-			"notes/carreira/sumario-semanal-atividades-impactos-2026.md",
-			"meta/carreira/sumario-semanal-atividades-impactos-2026.md",
+			"notes/carreira/sumario-semanal-atividades-impactos-2026.md", //nolint:misspell // legacy Portuguese vault fallback
+			"meta/carreira/sumario-semanal-atividades-impactos-2026.md",  //nolint:misspell // legacy Portuguese vault fallback
 		)
 	}
 	return ResolveExistingOrCanonical(vaultRoot, canonical, legacy...)
@@ -207,36 +315,65 @@ func WeeklySummaryPath(vaultRoot string, year int) string {
 
 // MeetingsDir returns the resolved relative path for archived meeting notes.
 func MeetingsDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Meetings); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "sources/meetings", "sources/reunioes")
 }
 
 // AllMeetingsDirs returns all existing absolute meetings directories in priority order.
 func AllMeetingsDirs(vaultRoot string) []string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Meetings); o != "" {
+		return ResolveExistingDirs(vaultRoot, o, "sources/meetings", "sources/reunioes")
+	}
 	return ResolveExistingDirs(vaultRoot, "sources/meetings", "sources/reunioes")
 }
 
 // GuidesDir returns the resolved relative path for meta guides.
 func GuidesDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Guides); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "meta/guides", "meta/guias")
 }
 
 // EvolutionLogPath returns the resolved relative path for the agent evolution log.
 func EvolutionLogPath(vaultRoot string) string {
+	vp := loadVaultPaths(vaultRoot)
+	if o := sanitizeVaultRelPath(vp.EvolutionLog); o != "" {
+		return o
+	}
+	if p := sanitizeVaultRelPath(vp.Guides); p != "" {
+		return path.Join(p, "agent-evolution.md")
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "meta/guides/agent-evolution.md", "meta/guias/agente-evolucao.md")
 }
 
 // LearningsGuidePath returns the resolved relative path for the agent learnings guide.
 func LearningsGuidePath(vaultRoot string) string {
+	vp := loadVaultPaths(vaultRoot)
+	if o := sanitizeVaultRelPath(vp.LearningsGuide); o != "" {
+		return o
+	}
+	if p := sanitizeVaultRelPath(vp.Guides); p != "" {
+		return path.Join(p, "agent-learnings.md")
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "meta/guides/agent-learnings.md", "meta/guias/aprendizados-agente.md")
 }
 
 // MetricsDashboardPath returns the resolved relative path for the metrics dashboard.
 func MetricsDashboardPath(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).MetricsDashboard); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "meta/metrics-dashboard.md", "meta/dashboard-metricas.md")
 }
 
 // MasterMOCPath returns the resolved relative path for the master vault index MOC.
 func MasterMOCPath(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).MasterMOC); o != "" {
+		return o
+	}
 	return ResolveExistingOrCanonical(vaultRoot, "notes/moc-master-index.md", "notes/moc-indice-geral.md")
 }
 

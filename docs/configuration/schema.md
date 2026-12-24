@@ -31,6 +31,26 @@ vault:
     - daily
     - inbox
     - public/content
+  # Optional vault-relative path overrides. When omitted, Daneel uses canonical English
+  # defaults (with automatic read/write fallback for existing legacy Portuguese folders).
+  paths:
+    people: "notes/people"
+    systems: "notes/systems"
+    systems_moc: "notes/systems/moc-systems.md"
+    syntheses: "notes/syntheses"
+    processes: "notes/processes"
+    active_tickets_moc: "notes/processes/moc-active-tickets.md"
+    organization: "notes/organization"
+    workspace_moc: "notes/organization/moc-workspace-work.md"
+    career: "notes/career"
+    evaluations: "notes/career/evaluations"
+    weekly_summary: "notes/career/weekly-summary-{{year}}.md"
+    meetings: "sources/meetings"
+    guides: "meta/guides"
+    evolution_log: "meta/guides/agent-evolution.md"
+    learnings_guide: "meta/guides/agent-learnings.md"
+    metrics_dashboard: "meta/metrics-dashboard.md"
+    master_moc: "notes/moc-master-index.md"
 
 # 2. Local Code Workspace & Repository Cloner
 workspace:

@@ -770,7 +770,7 @@ func (e *Engine) writeBatchToDB(
 			_, _ = stmtInsertLink.ExecContext(ctx, l.SourceRelPath, l.TargetRelPath, l.LinkText)
 		}
 
-		if n.NoteType == "person" || config.IsPeoplePath(n.RelPath) {
+		if n.NoteType == "person" || config.IsPeoplePathForVault(e.vaultRoot, n.RelPath) {
 			cleanName := cleanPersonName(n.Title)
 			role := getExtraString(n.FM.Extra, "role", "cargo")
 			squad := getExtraString(n.FM.Extra, "squad", "equipe", "time")
@@ -1127,7 +1127,7 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 		return err
 	}
 
-	if note.NoteType == "person" || config.IsPeoplePath(note.RelPath) {
+	if note.NoteType == "person" || config.IsPeoplePathForVault(e.vaultRoot, note.RelPath) {
 		cleanName := cleanPersonName(note.Title)
 		role := getExtraString(note.FM.Extra, "role", "cargo")
 		squad := getExtraString(note.FM.Extra, "squad", "equipe", "time")

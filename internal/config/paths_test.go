@@ -165,3 +165,129 @@ func TestLookupArchetypeHoursAndMetric(t *testing.T) {
 		t.Errorf("metric short code = %v, want 31.0", got)
 	}
 }
+
+func TestPathResolvers_ConfigOverridesAndParentCascade(t *testing.T) {
+	vault := t.TempDir()
+	cfgYAML := `vault:
+  paths:
+    people: "team/members"
+    systems: "arch/services"
+    syntheses: "notes/insights"
+    processes: "ops/workflows"
+    organization: "org/hub"
+    career: "growth/track"
+    meetings: "logs/calls"
+    guides: "meta/playbooks"
+    metrics_dashboard: "dashboards/main.md"
+    master_moc: "index.md"
+`
+	if err := os.WriteFile(filepath.Join(vault, ".daneel.yaml"), []byte(cfgYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"team/members", "logs/calls", "notes/people"} {
+		if err := os.MkdirAll(filepath.Join(vault, d), 0750); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	checks := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"PeopleDir", PeopleDir(vault), "team/members"},
+		{"SystemsDir", SystemsDir(vault), "arch/services"},
+		{"SystemsMOCPath cascade", SystemsMOCPath(vault), "arch/services/moc-systems.md"},
+		{"SynthesesDir", SynthesesDir(vault), "notes/insights"},
+		{"ProcessesDir", ProcessesDir(vault), "ops/workflows"},
+		{"ActiveTicketsMOCPath cascade", ActiveTicketsMOCPath(vault), "ops/workflows/moc-active-tickets.md"},
+		{"OrganizationDir", OrganizationDir(vault), "org/hub"},
+		{"WorkspaceMOCPath cascade", WorkspaceMOCPath(vault), "org/hub/moc-workspace-work.md"},
+		{"CareerDir", CareerDir(vault), "growth/track"},
+		{"EvaluationsDir cascade", EvaluationsDir(vault), "growth/track/evaluations"},
+		{"WeeklySummaryPath cascade", WeeklySummaryPath(vault, 2027), "growth/track/weekly-summary-2027.md"},
+		{"MeetingsDir", MeetingsDir(vault), "logs/calls"},
+		{"GuidesDir", GuidesDir(vault), "meta/playbooks"},
+		{"EvolutionLogPath cascade", EvolutionLogPath(vault), "meta/playbooks/agent-evolution.md"},
+		{"LearningsGuidePath cascade", LearningsGuidePath(vault), "meta/playbooks/agent-learnings.md"},
+		{"MetricsDashboardPath", MetricsDashboardPath(vault), "dashboards/main.md"},
+		{"MasterMOCPath", MasterMOCPath(vault), "index.md"},
+	}
+	for _, tc := range checks {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Errorf("got %q, want %q", tc.got, tc.want)
+			}
+		})
+	}
+
+	allPeople := AllPeopleDirs(vault)
+	if len(allPeople) != 2 || filepath.Base(allPeople[0]) != "members" {
+		t.Errorf("AllPeopleDirs = %v, want configured team/members first", allPeople)
+	}
+	allMeetings := AllMeetingsDirs(vault)
+	if len(allMeetings) != 1 || filepath.Base(allMeetings[0]) != "calls" {
+		t.Errorf("AllMeetingsDirs = %v, want configured logs/calls", allMeetings)
+	}
+	if !IsPeoplePathForVault(vault, "team/members/ada.md") {
+		t.Error("expected IsPeoplePathForVault to match configured people directory")
+	}
+	if IsPeoplePathForVault(vault, "other/ada.md") {
+		t.Error("unexpected IsPeoplePathForVault match for unrelated directory")
+	}
+}
+
+func TestPathResolvers_ExplicitWeeklyTemplateAndUnsafePathRejected(t *testing.T) {
+	vault := t.TempDir()
+	cfgYAML := `vault:
+  paths:
+    weekly_summary: "./journals/weekly-{{year}}.md"
+    people: "../escape"
+    systems: "/etc/passwd"
+    guides: "meta/../../evil"
+    evolution_log: "  "
+`
+	if err := os.WriteFile(filepath.Join(vault, ".daneel.yaml"), []byte(cfgYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := WeeklySummaryPath(vault, 2028); got != "journals/weekly-2028.md" {
+		t.Errorf("WeeklySummaryPath(2028) = %q, want journals/weekly-2028.md", got)
+	}
+	if got := PeopleDir(vault); got != "notes/people" {
+		t.Errorf("unsafe people override should fall back, got %q", got)
+	}
+	if got := SystemsDir(vault); got != "notes/systems" {
+		t.Errorf("absolute systems override should fall back, got %q", got)
+	}
+	if got := GuidesDir(vault); got != "meta/guides" {
+		t.Errorf("traversal guides override should fall back, got %q", got)
+	}
+	if got := EvolutionLogPath(vault); got != "meta/guides/agent-evolution.md" {
+		t.Errorf("blank evolution_log override should fall back, got %q", got)
+	}
+}
+
+func TestPathResolvers_GlobalConfigOnlyAppliesToMatchingVault(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	targetVault := t.TempDir()
+	otherVault := t.TempDir()
+
+	cfgDir := filepath.Join(xdg, "daneel")
+	if err := os.MkdirAll(cfgDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	globalYAML := "vault_path: " + targetVault + "\nvault:\n  paths:\n    people: \"custom/people\"\n"
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(globalYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := PeopleDir(targetVault); got != "custom/people" {
+		t.Errorf("matching global vault = %q, want custom/people", got)
+	}
+	if got := PeopleDir(otherVault); got != "notes/people" {
+		t.Errorf("non-matching global vault leaked override: got %q, want notes/people", got)
+	}
+}
