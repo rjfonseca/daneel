@@ -36,7 +36,7 @@ To resolve structural ambiguities between multi-repository organizational groups
 
 ```mermaid
 flowchart TD
-    Sector["🌌 Galactic Sector (Overview Zoom >= 0.40)<br/>sources/gitlab, notes/arquitetura, daily"]
+    Sector["🌌 Galactic Sector (Overview Zoom >= 0.40)<br/>sources/gitlab, notes/architecture, daily"]
     Nebula["☁️ Cosmic Nebula (Medium Zoom 0.15 - 0.40)<br/>Organizational groups/subgroups: acme/saas/pocs"]
     Cluster["☀️ Star Cluster (Deep Zoom < 0.15)<br/>Repository anchored on Alpha Star index.md: my-repo"]
     Star["✨ Star (Individual Note)<br/>README.md, specs/v1.md, guide.md"]
@@ -49,7 +49,7 @@ flowchart TD
 1. **Estrela (Star)**: Individual Markdown file classified under the 8-class stellar taxonomy.
 2. **Aglomerado Estelar (Star Cluster)**: Individual repository (`sources/<platform>/.../<repo>`), anchored on its `index.md` (Alpha Star / Núcleo do Cluster, badge `☀️ CLUSTER CORE`, radius `2.2`). ForceAtlas2 gravitational edges bind all document stars to this core.
 3. **Nebulosa (Nebula)**: Organizational group or subgroup (e.g. `saas/pocs`), anchored on its group MOC (`index.md`, badge `🌌 NEBULA CORE`, radius `1.8`).
-4. **Setor Galáctico (Galactic Sector)**: Macro territory (`sources/gitlab`, `notes/arquitetura`, etc.), visible at panoramic zoom.
+4. **Galactic Sector**: Macro territory (`sources/gitlab`, `notes/architecture`, etc.), visible at panoramic zoom.
 
 ## 4. Hierarchical Sector & Repository LOD Labels
 

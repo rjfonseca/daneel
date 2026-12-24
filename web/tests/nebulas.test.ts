@@ -126,21 +126,21 @@ describe('Hierarchical Sectors & Repository Nebulas (nebulas.ts)', () => {
     });
 
     it('resolves notes categories and subdirectories with correct sectors', () => {
-      const resArch = resolveProjectCategory('notes/arquitetura/cache.md');
+      const resArch = resolveProjectCategory('notes/architecture/cache.md');
       expect(resArch).toEqual({
-        category: 'notes/arquitetura',
-        displayName: 'ARQUITETURA',
-        sector: 'notes/arquitetura',
-        sectorDisplayName: 'ARQUITETURA',
+        category: 'notes/architecture',
+        displayName: 'ARCHITECTURE',
+        sector: 'notes/architecture',
+        sectorDisplayName: 'ARCHITECTURE',
         isProject: false,
       });
 
-      const resSub = resolveProjectCategory('notes/ia/agentes/langgraph.md');
+      const resSub = resolveProjectCategory('notes/ai/agents/langgraph.md');
       expect(resSub).toEqual({
-        category: 'notes/ia/agentes',
-        displayName: 'AGENTES',
-        sector: 'notes/ia',
-        sectorDisplayName: 'IA',
+        category: 'notes/ai/agents',
+        displayName: 'AGENTS',
+        sector: 'notes/ai',
+        sectorDisplayName: 'AI',
         isProject: false,
       });
     });
@@ -222,8 +222,8 @@ describe('Hierarchical Sectors & Repository Nebulas (nebulas.ts)', () => {
       expect(getCategoryDisplayName('sources/gitlab/apis/customer-api')).toBe('CUSTOMER-API');
       expect(getSectorDisplayName('sources/gitlab/apis/customer-api')).toBe('APIS');
 
-      expect(getCategoryDisplayName('notes/ia/agentes')).toBe('AGENTES');
-      expect(getSectorDisplayName('notes/ia/agentes')).toBe('IA');
+      expect(getCategoryDisplayName('notes/ai/agents')).toBe('AGENTS');
+      expect(getSectorDisplayName('notes/ai/agents')).toBe('AI');
     });
   });
 });

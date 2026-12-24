@@ -17,23 +17,23 @@ describe('EdgeFiltering', () => {
 
   const intraEdge: EdgeData = {
     isCrossCluster: false,
-    sourceCategory: 'arquitetura',
-    targetCategory: 'arquitetura',
+    sourceCategory: 'architecture',
+    targetCategory: 'architecture',
   };
 
   const crossEdge: EdgeData = {
     isCrossCluster: true,
-    sourceCategory: 'arquitetura',
-    targetCategory: 'linguagens',
+    sourceCategory: 'architecture',
+    targetCategory: 'languages',
   };
 
   describe('computeEdgeDisplay', () => {
     it('always hides anchor edges connected to __CAT_ centroids', () => {
       const anchorEdge: EdgeData = { originalHidden: true };
-      const res1 = computeEdgeDisplay(anchorEdge, '__CAT_arquitetura', 'notes/arch.md', defaultContext);
+      const res1 = computeEdgeDisplay(anchorEdge, '__CAT_architecture', 'notes/arch.md', defaultContext);
       expect(res1.hidden).toBe(true);
 
-      const res2 = computeEdgeDisplay(intraEdge, 'notes/arch.md', '__CAT_arquitetura', defaultContext);
+      const res2 = computeEdgeDisplay(intraEdge, 'notes/arch.md', '__CAT_architecture', defaultContext);
       expect(res2.hidden).toBe(true);
     });
 
@@ -68,7 +68,7 @@ describe('EdgeFiltering', () => {
       const focusCtx: EdgeFilterContext = {
         ...defaultContext,
         mode: 'focus',
-        focusedCategory: 'arquitetura',
+        focusedCategory: 'architecture',
       };
 
       const inSectorRes = computeEdgeDisplay(intraEdge, 'node-a', 'node-b', focusCtx);
@@ -120,7 +120,7 @@ describe('EdgeFiltering', () => {
           ...defaultContext,
           cameraRatio: 0.50,
           mode: 'auto',
-          focusedCategory: 'arquitetura',
+          focusedCategory: 'architecture',
         };
 
         const inSectorRes = computeEdgeDisplay(intraEdge, 'node-a', 'node-b', midCtx);

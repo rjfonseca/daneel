@@ -187,9 +187,9 @@ func TestJiraHarvester_DiscoversFlaggedExtractsMRsAndVersionsCache(t *testing.T)
 	}
 
 	// Verify MOC visual markers (🚩 and ⏳ 3bd).
-	mocBytes, err := os.ReadFile(filepath.Join(vaultRoot, "notes", "processos", "moc-tickets-ativos.md")) //nolint:misspell // canonical vault path
+	mocBytes, err := os.ReadFile(filepath.Join(vaultRoot, "notes", "processes", "moc-active-tickets.md"))
 	if err != nil {
-		t.Fatalf("read moc-tickets-ativos.md failed: %v", err)
+		t.Fatalf("read moc-active-tickets.md failed: %v", err)
 	}
 	moc := string(mocBytes)
 	if !strings.Contains(moc, "🚩") || !strings.Contains(moc, "⏳ 3bd") {

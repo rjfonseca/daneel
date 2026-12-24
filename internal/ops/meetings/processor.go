@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/safefile"
 )
 
@@ -46,7 +47,9 @@ type Processor struct {
 	vaultRoot         string
 	inboxDir          string
 	sourcesDir        string
+	sourcesRel        string
 	peopleDir         string
+	peopleRel         string
 	dailyDir          string
 	peopleLookup      map[string]string // normalized variant -> slug
 	peopleEmailLookup map[string]string // lowercased email -> slug
@@ -55,16 +58,16 @@ type Processor struct {
 
 // NewProcessor creates a new meeting processor instance.
 func NewProcessor(vaultRoot string) *Processor {
-	peopleDir := filepath.Join(vaultRoot, "notes", "pessoas")
-	if _, err := os.Stat(peopleDir); os.IsNotExist(err) {
-		peopleDir = filepath.Join(vaultRoot, "meta", "pessoas")
-	}
+	peopleRel := config.PeopleDir(vaultRoot)
+	sourcesRel := config.MeetingsDir(vaultRoot)
 
 	p := &Processor{
 		vaultRoot:         vaultRoot,
 		inboxDir:          filepath.Join(vaultRoot, "inbox"),
-		sourcesDir:        filepath.Join(vaultRoot, "sources", "reunioes"),
-		peopleDir:         peopleDir,
+		sourcesDir:        filepath.Join(vaultRoot, filepath.FromSlash(sourcesRel)),
+		sourcesRel:        sourcesRel,
+		peopleDir:         filepath.Join(vaultRoot, filepath.FromSlash(peopleRel)),
+		peopleRel:         peopleRel,
 		dailyDir:          filepath.Join(vaultRoot, "daily"),
 		peopleLookup:      make(map[string]string),
 		peopleEmailLookup: make(map[string]string),
@@ -85,7 +88,7 @@ func (p *Processor) loadPeople() {
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || entry.Name() == "moc-pessoas.md" {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || config.IsPeopleMOC(entry.Name()) {
 			continue
 		}
 
@@ -174,7 +177,9 @@ func (p *Processor) ProcessInbox(deleteOriginal bool) (*IngestReport, error) {
 		}
 
 		nameLower := strings.ToLower(entry.Name())
-		if strings.Contains(nameLower, "gemini") || strings.Contains(nameLower, "reunião") ||
+		if strings.Contains(nameLower, "gemini") || strings.Contains(nameLower, "meeting") ||
+			strings.Contains(nameLower, "transcript") || strings.Contains(nameLower, "notes") ||
+			strings.Contains(nameLower, "sync") || strings.Contains(nameLower, "reunião") ||
 			strings.Contains(nameLower, "reuniao") || strings.Contains(nameLower, "transcrição") ||
 			strings.Contains(nameLower, "1:1") || strings.Contains(nameLower, "1-1") ||
 			strings.Contains(nameLower, "alinhamento") || strings.Contains(nameLower, "anotações") {
@@ -319,13 +324,13 @@ func (p *Processor) resolveAttendee(rawName, email string) (display string, link
 	if email != "" {
 		if slug, found := p.peopleEmailLookup[strings.ToLower(strings.TrimSpace(email))]; found {
 			fullName := p.peopleNames[slug]
-			return fullName, fmt.Sprintf("[%s](../../notes/pessoas/%s.md)", fullName, slug), "slug:" + slug, true
+			return fullName, fmt.Sprintf("[%s](../../%s/%s.md)", fullName, p.peopleRel, slug), "slug:" + slug, true
 		}
 	}
 	cleanName := strings.TrimSpace(rawName)
 	if cleanName != "" && !strings.Contains(cleanName, "~~") && !strings.Contains(cleanName, "@") {
 		if slug, fullName := p.findPerson(cleanName); slug != "" {
-			return fullName, fmt.Sprintf("[%s](../../notes/pessoas/%s.md)", fullName, slug), "slug:" + slug, true
+			return fullName, fmt.Sprintf("[%s](../../%s/%s.md)", fullName, p.peopleRel, slug), "slug:" + slug, true
 		}
 	}
 	if !isValidPersonCandidate(cleanName, email) {
@@ -347,10 +352,10 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 	// Clean Title
 	title := strings.TrimSuffix(filename, ".md")
 	title = regexp.MustCompile(`\s*-\s*\d{4}[-_]\d{2}[-_]\d{2}.*$`).ReplaceAllString(title, "")
-	title = regexp.MustCompile(`\s*-\s*Anotações do Gemini.*$`).ReplaceAllString(title, "")
+	title = regexp.MustCompile(`\s*-\s*(?:Anotações do Gemini|Notes by Gemini).*$`).ReplaceAllString(title, "")
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = "Reunião de Alinhamento"
+		title = "Alignment Meeting"
 	}
 
 	slug := slugify(title)
@@ -466,7 +471,7 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 	sb.WriteString("subtype: meeting\n")
 	fmt.Fprintf(&sb, "description: Notes and decisions from meeting %s on %s.\n", title, dateStr)
 	sb.WriteString("tags:\n")
-	sb.WriteString("  - sources/reunioes\n")
+	fmt.Fprintf(&sb, "  - %s\n", p.sourcesRel)
 	if len(participantLinks) > 0 {
 		sb.WriteString("participants:\n")
 		for _, pl := range participantLinks {
@@ -514,7 +519,7 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 		Participants: participants,
 		Summary:      summary,
 		ActionItems:  actionItems,
-		SavedPath:    filepath.ToSlash(filepath.Join("sources", "reunioes", destFilename)),
+		SavedPath:    filepath.ToSlash(filepath.Join(p.sourcesRel, destFilename)),
 	}, nil
 }
 

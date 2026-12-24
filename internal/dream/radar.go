@@ -50,8 +50,10 @@ type InitiativeTraction struct {
 }
 
 var frictionKeywords = []string{
-	"incidente", "bug", "falha", "bloqueio", "lento", "lentidao",
-	"reteste", "gargalo", "defeito", "cve", "vulnerabilidade", "suporte",
+	"incident", "bug", "failure", "blocker", "slow", "latency",
+	"retest", "bottleneck", "defect", "cve", "vulnerability", "support",
+	"incidente", "falha", "bloqueio", "lento", "lentidao",
+	"reteste", "gargalo", "defeito", "vulnerabilidade", "suporte",
 }
 
 func AnalyzeTemporalWindow(vaultRoot string, targetDateStr string, days int) (*TemporalWindowData, error) { //nolint:revive
@@ -100,32 +102,23 @@ func AnalyzeTemporalWindow(vaultRoot string, targetDateStr string, days int) (*T
 			var rawFM map[string]interface{}
 			if err := yaml.Unmarshal([]byte(m[1]), &rawFM); err == nil {
 				for _, arch := range archetypes {
-					key := fmt.Sprintf("tempo-%s", arch.ID)
-					t := toFloat(rawFM[key])
-					if t == 0 {
-						t = toFloat(rawFM[arch.ID])
-					}
-					if t == 0 {
-						if shortCode := shortArchetypeCode(arch.ID); shortCode != "" {
-							t = toFloat(rawFM["tempo-"+shortCode])
-						}
-					}
+					t := config.LookupArchetypeHours(rawFM, arch.ID)
 					hoursByCat[arch.ID] += t
 					totalHours += t
 				}
 			}
 		}
 
-		// Count People mentions
-		pMatches := regexp.MustCompile(`(?:notes|meta)/pessoas/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
+		// Count People mentions (canonical English or legacy Portuguese)
+		pMatches := regexp.MustCompile(`(?:notes|meta)/(?:people|pessoas)/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
 		for _, pm := range pMatches {
 			if len(pm) > 1 {
 				peopleCounter[pm[1]]++
 			}
 		}
 
-		// Count Systems mentions
-		sMatches := regexp.MustCompile(`notes/sistemas/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
+		// Count Systems mentions (canonical English or legacy Portuguese)
+		sMatches := regexp.MustCompile(`notes/(?:systems|sistemas)/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
 		for _, sm := range sMatches {
 			if len(sm) > 1 {
 				systemsCounter[sm[1]]++

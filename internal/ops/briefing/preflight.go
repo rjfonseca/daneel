@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/ops/backlog"
 	"github.com/rjfonseca/daneel/internal/vault"
 )
@@ -39,17 +40,9 @@ func NewPreflightService(vaultRoot string) *PreflightService {
 
 // GenerateBriefing generates a complete preflight briefing for a person or query.
 func (s *PreflightService) GenerateBriefing(query string) (*PersonProfile, error) {
-	var searchDirs []string
-	pNotes := filepath.Join(s.vaultRoot, "notes", "pessoas")
-	if _, err := os.Stat(pNotes); err == nil {
-		searchDirs = append(searchDirs, pNotes)
-	}
-	pMeta := filepath.Join(s.vaultRoot, "meta", "pessoas")
-	if _, err := os.Stat(pMeta); err == nil {
-		searchDirs = append(searchDirs, pMeta)
-	}
+	searchDirs := config.AllPeopleDirs(s.vaultRoot)
 	if len(searchDirs) == 0 {
-		return nil, fmt.Errorf("people directory not found in notes/pessoas or meta/pessoas")
+		return nil, fmt.Errorf("people directory not found in notes/people, notes/pessoas, or meta/pessoas")
 	}
 
 	trimmedQuery := strings.TrimSpace(query)
@@ -197,7 +190,7 @@ func (s *PreflightService) GenerateBriefing(query string) (*PersonProfile, error
 	}
 
 	relacao := "Peer"
-	if m := regexp.MustCompile(`(?i)\*\*(?:Realção|Relationship):\*\*\s*(.*?)$`).FindStringSubmatch(content); len(m) > 1 {
+	if m := regexp.MustCompile(`(?i)\*\*(?:Relação|Realção|Relationship):\*\*\s*(.*?)$`).FindStringSubmatch(content); len(m) > 1 { //nolint:misspell // legacy Portuguese label fallback
 		relacao = strings.TrimSpace(m[1])
 	}
 

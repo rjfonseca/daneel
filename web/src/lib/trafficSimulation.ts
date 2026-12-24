@@ -1,15 +1,14 @@
 /**
  * @file trafficSimulation.ts
- * Simulação de tráfego cósmico adaptativo ("fótons de dados / naves estelares")
- * trafegando ao longo das arestas visíveis no viewport da galáxia.
+ * Adaptive cosmic traffic simulation ("data photons / starships")
+ * traveling along visible edges inside the galaxy viewport.
  *
- * Princípios Adaptativos:
- * 1. Velocidade constante em pixels de tela (~380 a 520 px/s): a velocidade aparente
- *    é sempre rápida e viva, não importando se a visualização está em zoom geral ou aproximado.
- * 2. Viewport-Aware: Fótons surgem dinamicamente nas arestas atualmente renderizadas
- *    na janela de visão do usuário, eliminando zonas mortas.
- * 3. Eye-candy efêmero: Ao alcançar o nó destino, o fóton se dissolve no núcleo estelar
- *    e novos fótons são gerados continuamente para manter a galáxia vibrante.
+ * Adaptive Principles:
+ * 1. Constant screen-space feel: transit motion stays lively regardless of zoom altitude.
+ * 2. Viewport-Aware: photons spawn dynamically on edges currently visible in the user's
+ *    viewport, avoiding dead zones.
+ * 3. Ephemeral eye-candy: upon reaching the target star, a photon dissolves into the core
+ *    while new photons spawn continuously to keep the galaxy alive.
  */
 
 import type Graph from 'graphology';
@@ -18,12 +17,12 @@ export interface SpaceShip {
   id: number;
   source: string;
   target: string;
-  progress: number; // 0.0 a 1.0
-  speed: number;    // velocidade normalizada por segundo (1 / durationSec)
+  progress: number; // 0.0 to 1.0
+  speed: number;    // normalized speed per second (1 / durationSec)
   color: string;
   size: number;
-  durationSec: number; // Tempo de trânsito estritamente controlado (1.4s a 2.6s independente do zoom)
-  hops?: number;       // Saltos consecutivos em clusters densos
+  durationSec: number; // Strictly controlled transit duration (zoom-independent)
+  hops?: number;       // Consecutive hops inside dense clusters
   screenDistPx?: number;
   currentDistPx?: number;
   speedPxPerSec?: number;
@@ -38,11 +37,11 @@ export class TrafficSimulator {
   private targetPoolSize = 10;
 
   private photonColors = [
-    'rgba(56, 189, 248, 0.95)',  // Ciano / Azul Estelar
-    'rgba(168, 85, 247, 0.95)', // Violeta Plasma
-    'rgba(52, 211, 153, 0.95)',  // Esmeralda Quântico
-    'rgba(251, 191, 36, 0.95)',  // Dourado Solar
-    'rgba(244, 114, 182, 0.95)', // Rosa Choque Estelar
+    'rgba(56, 189, 248, 0.95)',  // Stellar Cyan / Blue
+    'rgba(168, 85, 247, 0.95)', // Plasma Violet
+    'rgba(52, 211, 153, 0.95)',  // Quantum Emerald
+    'rgba(251, 191, 36, 0.95)',  // Solar Gold
+    'rgba(244, 114, 182, 0.95)', // Stellar Pink
   ];
 
   constructor(graph?: Graph, shipCount: number = 10) {
@@ -59,7 +58,7 @@ export class TrafficSimulator {
     this.candidateEdges = [];
 
     graph.forEachEdge((_edge, _attrs, source, target) => {
-      // Ignora nós fictícios de categorias de nebulosa
+      // Skip synthetic nebula category nodes
       if (!source.startsWith('__CAT_') && !target.startsWith('__CAT_')) {
         this.candidateEdges.push({ source, target });
       }
@@ -67,7 +66,7 @@ export class TrafficSimulator {
 
     if (this.candidateEdges.length === 0) return;
 
-    // Inicialização com tempos de trânsito suaves (velocidade reduzida pela metade)
+    // Initialize with smooth transit durations
     for (let i = 0; i < shipCount; i++) {
       const edge = this.candidateEdges[Math.floor(Math.random() * this.candidateEdges.length)];
       const reverse = Math.random() > 0.5;
@@ -90,9 +89,9 @@ export class TrafficSimulator {
   }
 
   /**
-   * Atualização com tempo de viagem estritamente constante por aresta.
-   * Independente do zoom da câmera, o fóton sempre leva entre 1.4s e 2.6s para atravessar.
-   * Em clusters densos, pode saltar consecutivamente para o nó vizinho.
+   * Advances simulation with a constant travel time per edge.
+   * Regardless of camera zoom, photons smoothly traverse each edge and
+   * may occasionally hop once to a neighboring node in dense clusters.
    */
   public update(
     deltaTimeSec: number,
@@ -109,13 +108,13 @@ export class TrafficSimulator {
     const minY = -margin;
     const maxY = viewportHeight + margin;
 
-    // 1. Atualiza e filtra fótons ativos
+    // 1. Update and filter active photons
     const survivingShips: SpaceShip[] = [];
 
     for (let i = 0; i < this.ships.length; i++) {
       const ship = this.ships[i];
 
-      // Se qualquer um dos nós estiver oculto pelo filtro de constelação ou setor, descarta o fóton
+      // Discard photon if either endpoint is hidden by constellation or sector filtering
       if (isNodeVisible && (!isNodeVisible(ship.source) || !isNodeVisible(ship.target))) {
         continue;
       }
@@ -129,7 +128,7 @@ export class TrafficSimulator {
         const p1 = getNodeViewportPos(ship.source);
         const p2 = getNodeViewportPos(ship.target);
 
-        // Se algum nó sumiu ou ambos estão totalmente fora do campo de visão
+        // Skip if either node vanished or both are completely outside the viewport
         if (!p1 || !p2) continue;
         const p1Off = p1.x < minX || p1.x > maxX || p1.y < minY || p1.y > maxY;
         const p2Off = p2.x < minX || p2.x > maxX || p2.y < minY || p2.y > maxY;
@@ -138,14 +137,14 @@ export class TrafficSimulator {
         const screenDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
         ship.screenDistPx = Math.max(10, screenDist);
 
-        // Função de velocidade baseada em tempo de trânsito constante suave (3.0s - 5.5s)
+        // Velocity based on smooth constant transit duration (3.0s - 5.5s)
         const duration = ship.durationSec || 3.5;
         ship.progress += deltaTimeSec / duration;
 
-        // Se chegou ao nó de destino
+        // Reached destination node
         if (ship.progress >= 1.0) {
           const currentHops = ship.hops || 0;
-          // Salto contínuo sutil em clusters densos (apenas 1 salto adicional, 25% de chance)
+          // Subtle continuous hop in dense clusters (at most 1 extra hop, 25% chance)
           if (currentHops < 1 && Math.random() < 0.25 && this.graph.hasNode(ship.target)) {
             const neighbors = this.graph.neighbors(ship.target).filter(
               n => !n.startsWith('__CAT_') && !n.startsWith('__SECTOR_') && n !== ship.source && (!isNodeVisible || isNodeVisible(n))
@@ -156,18 +155,18 @@ export class TrafficSimulator {
               ship.target = nextTarget;
               ship.progress = 0.0;
               ship.hops = currentHops + 1;
-              ship.durationSec = 3.0 + Math.random() * 2.0; // 3.0s a 5.0s
+              ship.durationSec = 3.0 + Math.random() * 2.0; // 3.0s to 5.0s
               survivingShips.push(ship);
               continue;
             }
           }
-          // Dissolve no núcleo estelar
+          // Dissolve into the stellar core
           continue;
         }
 
         survivingShips.push(ship);
       } else {
-        // Fallback sem posições de tela (ex: testes unitários padrão)
+        // Fallback when screen positions are unavailable (e.g. unit tests)
         const duration = ship.durationSec || 3.5;
         ship.progress += deltaTimeSec / duration;
         if (ship.progress < 1.0) {
@@ -178,7 +177,7 @@ export class TrafficSimulator {
 
     this.ships = survivingShips;
 
-    // 2. Repovoa o pool de fótons de forma orgânica (no máximo 1 novo fóton por frame)
+    // 2. Organically repopulate the photon pool (at most 1 new photon per frame)
     if (getNodeViewportPos && this.ships.length < this.targetPoolSize) {
       const needed = this.targetPoolSize - this.ships.length;
       let attempts = 0;
@@ -188,7 +187,7 @@ export class TrafficSimulator {
         attempts++;
         const edge = this.candidateEdges[Math.floor(Math.random() * this.candidateEdges.length)];
         
-        // Não gera fótons em arestas com nós ou arestas ocultas pela constelação ou setor
+        // Do not spawn photons on edges hidden by constellation or sector filters
         if (isNodeVisible && (!isNodeVisible(edge.source) || !isNodeVisible(edge.target))) {
           continue;
         }
@@ -209,11 +208,11 @@ export class TrafficSimulator {
         if (!p1In && !p2In) continue;
 
         const screenDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        // Evita arestas microscópicas irrelevantes (< 8px) ou gigantescas fora de escala (> 1200px)
+        // Skip microscopic (< 8px) or overly long (> 1200px) edges
         if (screenDist < 8 || screenDist > 1200) continue;
 
         const reverse = Math.random() > 0.5;
-        const durationSec = 3.2 + Math.random() * 2.2; // Garante 3.2s a 5.4s por travessia (velocidade pela metade)
+        const durationSec = 3.2 + Math.random() * 2.2; // Smooth 3.2s to 5.4s crossing
         this.ships.push({
           id: this.nextId++,
           source: reverse ? edge.target : edge.source,
@@ -249,7 +248,7 @@ export class TrafficSimulator {
     for (let i = 0; i < this.ships.length; i++) {
       const ship = this.ships[i];
 
-      // Oculta fótons de nós ou arestas fora da constelação ou setor isolado
+      // Hide photons for nodes or edges outside the active constellation or sector
       if (isNodeVisible && (!isNodeVisible(ship.source) || !isNodeVisible(ship.target))) {
         continue;
       }
@@ -266,7 +265,7 @@ export class TrafficSimulator {
       const currentX = p1.x + (p2.x - p1.x) * ship.progress;
       const currentY = p1.y + (p2.y - p1.y) * ship.progress;
 
-      // Cauda luminosa de fóton de comprimento adaptativo em pixels (~22px)
+      // Luminous photon trail with adaptive pixel length (~24px)
       const dist = ship.screenDistPx || Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const trailFraction = dist > 0 ? Math.min(0.25, 24 / dist) : 0.08;
       const tailProgress = Math.max(0, ship.progress - trailFraction);
@@ -274,10 +273,10 @@ export class TrafficSimulator {
       const tailX = p1.x + (p2.x - p1.x) * tailProgress;
       const tailY = p1.y + (p2.y - p1.y) * tailProgress;
 
-      // Opacidade suave de fade in / fade out nas pontas
+      // Smooth fade-in / fade-out opacity at edge endpoints
       const alpha = Math.sin(ship.progress * Math.PI);
 
-      // Traço de cauda do feixe
+      // Beam trail stroke
       ctx.beginPath();
       ctx.moveTo(tailX, tailY);
       ctx.lineTo(currentX, currentY);
@@ -285,13 +284,13 @@ export class TrafficSimulator {
       ctx.lineWidth = ship.size * 0.9;
       ctx.stroke();
 
-      // Halo translúcido sem shadowBlur (60fps HiDPI friendly)
+      // Translucent halo without shadowBlur (60fps HiDPI friendly)
       ctx.beginPath();
       ctx.arc(currentX, currentY, ship.size * 2.4, 0, 2 * Math.PI);
       ctx.fillStyle = ship.color.replace('0.95', `${(alpha * 0.24).toFixed(2)}`);
       ctx.fill();
 
-      // Ponto de luz frontal (núcleo da nave / fóton)
+      // Bright head point (photon core)
       ctx.beginPath();
       ctx.arc(currentX, currentY, ship.size, 0, 2 * Math.PI);
       ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.95).toFixed(2)})`;

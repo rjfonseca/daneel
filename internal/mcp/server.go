@@ -228,7 +228,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 						},
 						"note_type": map[string]interface{}{
 							"type":        "string",
-							"description": "Faceted filter by OKF type (e.g. 'rfc', 'adr', 'arquitetura', 'person', 'processo').",
+							"description": "Faceted filter by OKF type (e.g. 'rfc', 'adr', 'architecture', 'person', 'process').",
 						},
 						"tag": map[string]interface{}{
 							"type":        "string",
@@ -512,7 +512,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 						},
 						"append_evolution": map[string]interface{}{
 							"type":        "boolean",
-							"description": "Append chronological entry to meta/guias/agente-evolucao.md.",
+							"description": "Append chronological entry to meta/guides/agent-evolution.md (or legacy evolution log).",
 						},
 					},
 				},
@@ -609,7 +609,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 					"properties": map[string]interface{}{
 						"rel_path": map[string]interface{}{
 							"type":        "string",
-							"description": "Relative path of the note in the vault (e.g. 'notes/arquitetura/foo.md').",
+							"description": "Relative path of the note in the vault (e.g. 'notes/architecture/foo.md').",
 						},
 					},
 					"required": []string{"rel_path"},
@@ -617,7 +617,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 			},
 			{
 				Name:        "ui_focus_domain",
-				Description: "Focuses the Web Galaxy camera on a specific knowledge domain or nebula (e.g. 'notes/arquitetura', 'notes/pessoas', 'sources/gitlab').",
+				Description: "Focuses the Web Galaxy camera on a specific knowledge domain or nebula (e.g. 'notes/architecture', 'notes/people', 'sources/gitlab').",
 				InputSchema: map[string]interface{}{
 					"type": "object",
 					"properties": map[string]interface{}{
@@ -805,7 +805,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 						},
 						"apply": map[string]interface{}{
 							"type":        "boolean",
-							"description": "Persist discovered learnings to meta/guias/aprendizados-agente.md and dashboard metrics (default: false).",
+							"description": "Persist discovered learnings to meta/guides/agent-learnings.md and dashboard metrics (default: false).",
 						},
 						"format": formatProp,
 					},

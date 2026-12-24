@@ -10,12 +10,12 @@ test.describe('Cosmic Refinement Verification', () => {
   test.setTimeout(90000);
 
   test('Renders foundation orbit immediately, applies intimate cluster zoom, ultrafine edges without overlap', async ({ page }) => {
-    // 1. Acesso à aplicação
+    // 1. Open the application
     await page.goto('/');
-    // Aguarda a estabilização física inicial da galáxia
+    // Wait for initial galaxy physics stabilization
     await expect(page.getByTestId('cosmic-loading-overlay')).toBeHidden({ timeout: 30000 });
 
-    // 2. Item 4: Órbita da Fundação visível imediatamente no canvas sem interação do usuário
+    // 2. Foundation orbit is visible immediately on canvas without user interaction
     const canvasHasContent = await page.evaluate(() => {
       const canvas = document.querySelector('canvas.pointer-events-none') as HTMLCanvasElement;
       if (!canvas) return false;
@@ -30,12 +30,12 @@ test.describe('Cosmic Refinement Verification', () => {
     });
     expect(canvasHasContent).toBe(true);
 
-    // Salva screenshot da carga inicial comprovando a órbita da fundação presente
+    // Save initial load screenshot confirming foundation orbit is present
     await page.screenshot({
       path: path.join(artifactDir, 'foundation_orbit_immediate_load.png'),
     });
 
-    // 3. Item 1: Arestas ultrafinas (minEdgeThickness = 0.1 e tamanhos 0.10 - 0.25)
+    // 3. Ultrafine edges (minEdgeThickness = 0.1 and sizes 0.10 - 0.25)
     const edgeMetrics = await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       const settings = sigma.getSettings();
@@ -45,7 +45,7 @@ test.describe('Cosmic Refinement Verification', () => {
     });
     expect(edgeMetrics.minEdgeThickness).toBe(0.1);
 
-    // 4. Item 2: Clicar no nome de uma nebulosa e verificar que o aglomerado ocupa a tela inteira (ratio entre 0.08 e 0.18)
+    // 4. Click nebula label and verify the cluster fills the viewport (ratio between 0.015 and 0.25)
     await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       const graph = sigma.getGraph();
@@ -57,7 +57,7 @@ test.describe('Cosmic Refinement Verification', () => {
       return { catNodeId };
     });
 
-    // Aguarda término da animação suave de zoom da câmera (850ms)
+    // Wait for smooth camera zoom animation (850ms)
     await page.waitForTimeout(1500);
 
     const postZoomRatio = await page.evaluate(() => {
@@ -65,29 +65,29 @@ test.describe('Cosmic Refinement Verification', () => {
       return sigma.getCamera().ratio;
     });
 
-    // O ratio agora é proporcional ao cluster (entre 0.015 e 0.25), enquadrando as notas do cluster
+    // Ratio scales proportionally with the cluster (between 0.015 and 0.25)
     expect(postZoomRatio).toBeLessThanOrEqual(0.25);
     expect(postZoomRatio).toBeGreaterThanOrEqual(0.015);
 
-    // Salva screenshot do aglomerado ocupando a tela inteira
+    // Save screenshot of zoomed cluster filling the viewport
     await page.screenshot({
       path: path.join(artifactDir, 'cluster_full_screen_intimate_zoom.png'),
     });
 
-    // 5. Item 3: De-cluttering na super nebulosa de notes
-    // Clica no botão "Return to Full Galaxy" para desativar o isolamento de setor
+    // 5. De-cluttering inside the central notes super-nebula
+    // Click "Return to Full Galaxy" to clear sector isolation
     const returnBtn = page.getByRole('button', { name: /Return to Full Galaxy/i });
     await returnBtn.click();
     await page.waitForTimeout(1500);
 
-    // Dá zoom in na super nebulosa central de notes
+    // Zoom into the central notes super-nebula
     await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       sigma.getCamera().animate({ ratio: 0.28 }, { duration: 800 });
     });
     await page.waitForTimeout(1500);
 
-    // Salva screenshot do zoom na super nebulosa com rótulos limpos e organizados
+    // Save screenshot of zoomed super-nebula with clean labels
     await page.screenshot({
       path: path.join(artifactDir, 'notes_super_nebula_clean_zoom.png'),
     });

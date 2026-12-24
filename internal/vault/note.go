@@ -122,7 +122,7 @@ var knownSectorSubgroups = map[string]bool{
 
 // NoteTaxonomy captures the 4-tier cosmic hierarchy for any vault document.
 type NoteTaxonomy struct {
-	Domain     string `json:"domain"`     // Knowledge Domain: e.g. "sources/gitlab", "notes/arquitetura", "daily"
+	Domain     string `json:"domain"`     // Knowledge Domain: e.g. "sources/gitlab", "notes/architecture", "daily"
 	Group      string `json:"group"`      // Organizational group/subgroup: e.g. "acme/saas/pocs"
 	Repository string `json:"repository"` // Repository name: e.g. "my-repo"
 	Category   string `json:"category"`   // Canonical category path: e.g. "sources/gitlab/acme/saas/pocs/my-repo"
@@ -335,7 +335,7 @@ func ResolveTaxonomy(relPath string, vaultRoot string) NoteTaxonomy {
 			}
 		}
 
-		// Other sources (e.g. sources/jira/post-mortems, sources/reunioes)
+		// Other sources (e.g. sources/jira/post-mortems, sources/meetings)
 		dir := filepath.ToSlash(filepath.Dir(cleanPath))
 		dirParts := strings.Split(dir, "/")
 		if len(dirParts) >= 3 {

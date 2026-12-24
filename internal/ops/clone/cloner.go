@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/dream"
 	"github.com/rjfonseca/daneel/internal/git"
 	"github.com/rjfonseca/daneel/internal/search"
@@ -238,19 +239,23 @@ func extractSummaryFromMarkdown(content string) string {
 }
 
 func (c *Cloner) generateSystemNote(target *GitTarget, localPath string, vaultRoot string, stack string, desc string, commands []string, tags []string) (string, error) {
-	sistemasDir := filepath.Join(vaultRoot, "notes", "sistemas")
-	if err := os.MkdirAll(sistemasDir, 0750); err != nil {
+	systemsRel := config.SystemsDir(vaultRoot)
+	systemsDir := filepath.Join(vaultRoot, filepath.FromSlash(systemsRel))
+	if err := os.MkdirAll(systemsDir, 0750); err != nil {
 		return "", err
 	}
 
 	slug := strings.ToLower(target.Repo)
-	noteFile := filepath.Join(sistemasDir, slug+".md")
-	relPath := filepath.Join("notes", "sistemas", slug+".md")
+	noteFile := filepath.Join(systemsDir, slug+".md")
+	relPath := filepath.ToSlash(filepath.Join(systemsRel, slug+".md"))
 
 	// If note already exists, we preserve user edits and return the rel path
 	if fileExists(noteFile) {
 		return relPath, nil
 	}
+
+	mocBase := filepath.Base(config.SystemsMOCPath(vaultRoot))
+	masterMOCBase := filepath.Base(config.MasterMOCPath(vaultRoot))
 
 	// Generate smart cross-links to technologies in vault
 	var techLinks []string
@@ -258,7 +263,11 @@ func (c *Cloner) generateSystemNote(target *GitTarget, localPath string, vaultRo
 		techLinks = append(techLinks, "[Golang](../go/index.md)")
 	}
 	if strings.Contains(strings.ToLower(stack), "rust") {
-		techLinks = append(techLinks, "[Rust](../linguagens/rust.md)")
+		if fileExists(filepath.Join(vaultRoot, "notes", "linguagens", "rust.md")) && !fileExists(filepath.Join(vaultRoot, "notes", "languages", "rust.md")) {
+			techLinks = append(techLinks, "[Rust](../linguagens/rust.md)")
+		} else {
+			techLinks = append(techLinks, "[Rust](../languages/rust.md)")
+		}
 	}
 	if strings.Contains(strings.ToLower(stack), "docker") {
 		techLinks = append(techLinks, "[Docker](../infra/docker.md)")
@@ -269,10 +278,10 @@ func (c *Cloner) generateSystemNote(target *GitTarget, localPath string, vaultRo
 
 	var sb strings.Builder
 	sb.WriteString("---\n")
-	sb.WriteString("type: sistema\n")
+	sb.WriteString("type: system\n")
 	fmt.Fprintf(&sb, "description: %s\n", desc)
 	sb.WriteString("tags:\n")
-	sb.WriteString("  - sistema\n")
+	sb.WriteString("  - system\n")
 	for _, t := range tags {
 		fmt.Fprintf(&sb, "  - %s\n", t)
 	}
@@ -281,7 +290,7 @@ func (c *Cloner) generateSystemNote(target *GitTarget, localPath string, vaultRo
 
 	fmt.Fprintf(&sb, "# %s (`%s`)\n\n", target.Repo, slug)
 	fmt.Fprintf(&sb, "> **Local Path:** `%s`  \n", localPath)
-	sb.WriteString("> **Systems Map:** [MOC Sistemas](moc-sistemas.md)\n\n")
+	fmt.Fprintf(&sb, "> **Systems Map:** [MOC Systems](%s)\n\n", mocBase)
 
 	sb.WriteString("## 📌 Overview\n\n")
 	sb.WriteString(desc + "\n\n")
@@ -302,8 +311,8 @@ func (c *Cloner) generateSystemNote(target *GitTarget, localPath string, vaultRo
 	}
 
 	sb.WriteString("## 🔗 References & Navigation\n\n")
-	sb.WriteString("- [MOC Sistemas](moc-sistemas.md)\n")
-	sb.WriteString("- [Master MOC](../moc-indice-geral.md)\n")
+	fmt.Fprintf(&sb, "- [MOC Systems](%s)\n", mocBase)
+	fmt.Fprintf(&sb, "- [Master MOC](../%s)\n", masterMOCBase)
 
 	if err := os.WriteFile(noteFile, []byte(sb.String()), 0600); err != nil {
 		return "", err
@@ -314,16 +323,18 @@ func (c *Cloner) generateSystemNote(target *GitTarget, localPath string, vaultRo
 }
 
 func (c *Cloner) updateSystemsMOC(vaultRoot string, noteRelPath string, repoName string, desc string) (bool, error) {
-	sistemasDir := filepath.Join(vaultRoot, "notes", "sistemas")
-	mocPath := filepath.Join(sistemasDir, "moc-sistemas.md")
+	mocRel := config.SystemsMOCPath(vaultRoot)
+	mocPath := filepath.Join(vaultRoot, filepath.FromSlash(mocRel))
+	systemsDir := filepath.Dir(mocPath)
+	_ = os.MkdirAll(systemsDir, 0750)
 
 	if !fileExists(mocPath) {
 		// Check if there is another moc file in this directory
-		entries, err := os.ReadDir(sistemasDir)
+		entries, err := os.ReadDir(systemsDir)
 		if err == nil {
 			for _, e := range entries {
 				if strings.HasPrefix(e.Name(), "moc-") && strings.HasSuffix(e.Name(), ".md") {
-					mocPath = filepath.Join(sistemasDir, e.Name())
+					mocPath = filepath.Join(systemsDir, e.Name())
 					break
 				}
 			}
@@ -336,7 +347,7 @@ func (c *Cloner) updateSystemsMOC(vaultRoot string, noteRelPath string, repoName
 		if err := os.WriteFile(mocPath, []byte(initialContent), 0600); err != nil {
 			return false, err
 		}
-		slog.Info("created MOC sistemas", "moc", mocPath)
+		slog.Info("created systems MOC", "moc", mocPath)
 		return true, nil
 	}
 

@@ -138,7 +138,7 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 		autonomousActions = append(autonomousActions, fmt.Sprintf("%d colleague timelines synchronized", len(agg.SyncedPeople)))
 	}
 	if agg.IngestedMeetingsTotal > 0 {
-		autonomousActions = append(autonomousActions, fmt.Sprintf("%d meeting notes ingested into sources/reunioes/", agg.IngestedMeetingsTotal))
+		autonomousActions = append(autonomousActions, fmt.Sprintf("%d meeting notes ingested into %s/", agg.IngestedMeetingsTotal, config.MeetingsDir(vaultRoot)))
 	}
 	if len(agg.Syntheses) > 0 {
 		autonomousActions = append(autonomousActions, fmt.Sprintf("%d active synthesis note(s) induced", len(agg.Syntheses)))
@@ -202,18 +202,26 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 		}
 	}
 
-	// Ingested meetings
+	// Ingested meetings (canonical English or legacy Portuguese)
 	var ingestedMeetings []string
-	reunioesDir := filepath.Join(vaultRoot, "sources", "reunioes")
-	if entries, err := os.ReadDir(reunioesDir); err == nil {
-		prefix := dateStr + "-"
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".md") {
-				ingestedMeetings = append(ingestedMeetings, filepath.ToSlash(filepath.Join("sources", "reunioes", e.Name())))
+	seenMeetings := make(map[string]bool)
+	for _, absDir := range config.AllMeetingsDirs(vaultRoot) {
+		relDir, _ := filepath.Rel(vaultRoot, absDir)
+		relDir = filepath.ToSlash(relDir)
+		if entries, err := os.ReadDir(absDir); err == nil {
+			prefix := dateStr + "-"
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".md") {
+					rel := filepath.ToSlash(filepath.Join(relDir, e.Name()))
+					if !seenMeetings[rel] {
+						seenMeetings[rel] = true
+						ingestedMeetings = append(ingestedMeetings, rel)
+					}
+				}
 			}
 		}
-		sort.Strings(ingestedMeetings)
 	}
+	sort.Strings(ingestedMeetings)
 
 	// 2. Build Handoff Block
 	handoffBlock := buildHandoffBlock(ownerName, agg.WindowStart, agg.WindowEnd, autonomousActions, inboxItems, alerts, suggestions)
@@ -264,7 +272,7 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 	// File exists
 	rep.Created = false
 	existingContent := string(existingBytes)
-	if !strings.Contains(existingContent, "## 🤝 Handoff do Copiloto") {
+	if !strings.Contains(existingContent, "## 🤝 Copilot Handoff") && !strings.Contains(existingContent, "## 🤝 Handoff do Copiloto") {
 		updatedContent := insertHandoffBlock(existingContent, handoffBlock)
 		if err := safefile.WriteFile(vaultRoot, absDailyPath, []byte(updatedContent), 0600); err != nil {
 			return nil, fmt.Errorf("failed to inject handoff block: %w", err)
@@ -362,7 +370,7 @@ func RunEveningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 
 	if totalHours > 0 {
 		rep.Updated = true
-		newContent := updateFrontmatterTempos(content, hoursByCat)
+		newContent := updateFrontmatterTimeKeys(content, hoursByCat)
 		if err := safefile.WriteFile(vaultRoot, absDailyPath, []byte(newContent), 0600); err != nil {
 			return nil, fmt.Errorf("failed to update daily log frontmatter: %w", err)
 		}
@@ -371,20 +379,11 @@ func RunEveningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 		if hasFM {
 			var rawFM map[string]interface{}
 			if err := yaml.Unmarshal([]byte(fmContent), &rawFM); err == nil {
-				readCat := func(fullKey, shortKey string) float64 {
-					if v, ok := rawFM[fullKey]; ok {
-						return toFloat(v)
-					}
-					if v, ok := rawFM[shortKey]; ok {
-						return toFloat(v)
-					}
-					return 0
-				}
-				rep.HoursByCategory["A"] = readCat("tempo-A_Estrategico", "tempo-A")
-				rep.HoursByCategory["B"] = readCat("tempo-B_ImpactoLocal", "tempo-B")
-				rep.HoursByCategory["C"] = readCat("tempo-C_GlueWork", "tempo-C")
-				rep.HoursByCategory["D"] = readCat("tempo-D_LowImpact", "tempo-D")
-				rep.HoursByCategory["E"] = readCat("tempo-E_Overhead", "tempo-E")
+				rep.HoursByCategory["A"] = config.LookupArchetypeHours(rawFM, "A_Strategic")
+				rep.HoursByCategory["B"] = config.LookupArchetypeHours(rawFM, "B_LocalImpact")
+				rep.HoursByCategory["C"] = config.LookupArchetypeHours(rawFM, "C_GlueWork")
+				rep.HoursByCategory["D"] = config.LookupArchetypeHours(rawFM, "D_LowImpact")
+				rep.HoursByCategory["E"] = config.LookupArchetypeHours(rawFM, "E_Overhead")
 				rep.TotalHours = rep.HoursByCategory["A"] + rep.HoursByCategory["B"] + rep.HoursByCategory["C"] + rep.HoursByCategory["D"] + rep.HoursByCategory["E"]
 			}
 		}
@@ -408,48 +407,48 @@ func RunEveningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 
 func buildHandoffBlock(ownerName, windowStart, windowEnd string, autonomousActions, inboxItems, alerts, suggestions []string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "## 🤝 Handoff do Copiloto (Daneel ➔ %s)\n\n", ownerName)
+	fmt.Fprintf(&sb, "## 🤝 Copilot Handoff (Daneel ➔ %s)\n\n", ownerName)
 	if windowStart != "" && windowEnd != "" {
 		fmt.Fprintf(&sb, "> **Window:** `%s` ➔ `%s`\n\n", windowStart, windowEnd)
 	}
 
-	sb.WriteString("### 🤖 Decisões Autônomas & Auto-Curas Realizadas\n")
+	sb.WriteString("### 🤖 Autonomous Decisions & Self-Healing\n")
 	if len(autonomousActions) > 0 {
 		for _, act := range autonomousActions {
 			fmt.Fprintf(&sb, "- %s\n", act)
 		}
 	} else {
-		sb.WriteString("- Nenhuma ação corretiva necessária no último ciclo.\n")
+		sb.WriteString("- No corrective actions required in the last cycle.\n")
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("### 📥 Itens do Inbox que Requerem Decisão Humana\n")
+	sb.WriteString("### 📥 Inbox Items Requiring Human Decision\n")
 	if len(inboxItems) > 0 {
 		for _, item := range inboxItems {
 			fmt.Fprintf(&sb, "- [ ] `%s`\n", item)
 		}
 	} else {
-		sb.WriteString("- Nenhum item pendente no inbox.\n")
+		sb.WriteString("- No pending items in inbox.\n")
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("### ⚠️ Alertas do Positronic Core\n")
+	sb.WriteString("### ⚠️ Positronic Core Alerts\n")
 	if len(alerts) > 0 {
 		for _, alert := range alerts {
 			fmt.Fprintf(&sb, "- %s\n", alert)
 		}
 	} else {
-		sb.WriteString("- Estabilidade positrônica nominal (zero alertas).\n")
+		sb.WriteString("- Positronic stability nominal (zero alerts).\n")
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("### 💡 Sugestões da Metacognição\n")
+	sb.WriteString("### 💡 Metacognition Suggestions\n")
 	if len(suggestions) > 0 {
 		for _, sug := range suggestions {
 			fmt.Fprintf(&sb, "- %s\n", sug)
 		}
 	} else {
-		sb.WriteString("- Nenhuma sugestão pendente.\n")
+		sb.WriteString("- No pending suggestions.\n")
 	}
 
 	return strings.TrimRight(sb.String(), "\n")
@@ -460,19 +459,19 @@ func buildNewDailyContent(dateStr, handoffBlock string, p0, p1, meetings []strin
 	sb.WriteString("---\n")
 	sb.WriteString("type: daily\n")
 	fmt.Fprintf(&sb, "date: %s\n", dateStr)
-	sb.WriteString("tempo-A_Estrategico: 0\n")
-	sb.WriteString("tempo-B_ImpactoLocal: 0\n")
-	sb.WriteString("tempo-C_GlueWork: 0\n")
-	sb.WriteString("tempo-D_LowImpact: 0\n")
-	sb.WriteString("tempo-E_Overhead: 0\n")
+	sb.WriteString("time-A_Strategic: 0\n")
+	sb.WriteString("time-B_LocalImpact: 0\n")
+	sb.WriteString("time-C_GlueWork: 0\n")
+	sb.WriteString("time-D_LowImpact: 0\n")
+	sb.WriteString("time-E_Overhead: 0\n")
 	sb.WriteString("tags: [daily]\n")
 	sb.WriteString("---\n\n")
 
-	fmt.Fprintf(&sb, "# 📅 Diário de Bordo — %s\n\n", dateStr)
+	fmt.Fprintf(&sb, "# 📅 Daily Log — %s\n\n", dateStr)
 	sb.WriteString(handoffBlock)
 	sb.WriteString("\n\n")
 
-	sb.WriteString("## 🎯 Foco & Prioridades do Dia\n")
+	sb.WriteString("## 🎯 Daily Focus & Priorities\n")
 	for _, item := range p0 {
 		fmt.Fprintf(&sb, "- [ ] %s\n", item)
 	}
@@ -481,14 +480,14 @@ func buildNewDailyContent(dateStr, handoffBlock string, p0, p1, meetings []strin
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("## 🗓️ Reuniões & Alinhamentos\n")
+	sb.WriteString("## 🗓️ Meetings & Alignments\n")
 	for _, m := range meetings {
 		fmt.Fprintf(&sb, "- [ ] [%s](../%s)\n", m, m)
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("## ⏱️ Notas de Tempo & Log de Atividades\n\n")
-	sb.WriteString("## 🧠 Conhecimento & Descobertas\n")
+	sb.WriteString("## ⏱️ Time Notes & Activity Log\n\n")
+	sb.WriteString("## 🧠 Knowledge & Discoveries\n")
 
 	return sb.String()
 }
@@ -522,8 +521,15 @@ func insertHandoffBlock(content, handoffBlock string) string {
 	return handoffBlock + "\n\n" + content
 }
 
-func updateFrontmatterTempos(content string, hours map[string]float64) string {
-	keys := map[string]string{
+func updateFrontmatterTimeKeys(content string, hours map[string]float64) string {
+	canonicalKeys := map[string]string{
+		"A": "time-A_Strategic",
+		"B": "time-B_LocalImpact",
+		"C": "time-C_GlueWork",
+		"D": "time-D_LowImpact",
+		"E": "time-E_Overhead",
+	}
+	legacyKeys := map[string]string{
 		"A": "tempo-A_Estrategico",
 		"B": "tempo-B_ImpactoLocal",
 		"C": "tempo-C_GlueWork",
@@ -543,10 +549,19 @@ func updateFrontmatterTempos(content string, hours map[string]float64) string {
 			lines := strings.Split(fmText, "\n")
 			for i, line := range lines {
 				trimmed := strings.TrimSpace(line)
-				for cat, key := range keys {
-					re := regexp.MustCompile(fmt.Sprintf(`^(%s|tempo-%s)\s*:.*$`, regexp.QuoteMeta(key), cat))
-					if re.MatchString(trimmed) {
-						lines[i] = fmt.Sprintf("%s: %s", key, formatHourValue(hours[cat]))
+				for _, cat := range order {
+					canonKey := canonicalKeys[cat]
+					legKey := legacyKeys[cat]
+					re := regexp.MustCompile(fmt.Sprintf(`^(%s|%s|time-%s|tempo-%s)\s*:.*$`,
+						regexp.QuoteMeta(canonKey), regexp.QuoteMeta(legKey), cat, cat))
+					if m := re.FindStringSubmatch(trimmed); len(m) > 1 {
+						// Preserve legacy key name in place if the note already uses tempo-*,
+						// otherwise write canonical English time-*.
+						targetKey := canonKey
+						if strings.HasPrefix(m[1], "tempo-") {
+							targetKey = m[1]
+						}
+						lines[i] = fmt.Sprintf("%s: %s", targetKey, formatHourValue(hours[cat]))
 						updated[cat] = true
 						break
 					}
@@ -555,7 +570,7 @@ func updateFrontmatterTempos(content string, hours map[string]float64) string {
 
 			for _, cat := range order {
 				if !updated[cat] {
-					lines = append(lines, fmt.Sprintf("%s: %s", keys[cat], formatHourValue(hours[cat])))
+					lines = append(lines, fmt.Sprintf("%s: %s", canonicalKeys[cat], formatHourValue(hours[cat])))
 				}
 			}
 
@@ -566,7 +581,7 @@ func updateFrontmatterTempos(content string, hours map[string]float64) string {
 	var sb strings.Builder
 	sb.WriteString("---\n")
 	for _, cat := range order {
-		fmt.Fprintf(&sb, "%s: %s\n", keys[cat], formatHourValue(hours[cat]))
+		fmt.Fprintf(&sb, "%s: %s\n", canonicalKeys[cat], formatHourValue(hours[cat]))
 	}
 	sb.WriteString("---\n\n")
 	sb.WriteString(content)
@@ -575,21 +590,6 @@ func updateFrontmatterTempos(content string, hours map[string]float64) string {
 
 func formatHourValue(h float64) string {
 	return strconv.FormatFloat(h, 'f', -1, 64)
-}
-
-func toFloat(val interface{}) float64 {
-	switch v := val.(type) {
-	case float64:
-		return v
-	case int:
-		return float64(v)
-	case int64:
-		return float64(v)
-	case string:
-		f, _ := strconv.ParseFloat(v, 64)
-		return f
-	}
-	return 0
 }
 
 func parseSinceTimestamp(raw string) (time.Time, error) {

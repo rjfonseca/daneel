@@ -27,15 +27,24 @@ import { OverlayCanvas } from './OverlayCanvas';
 import type { GalaxyControllerProps } from '../../types/galaxy';
 
 const CANONICAL_SECTOR_COLORS: Record<string, string> = {
-  // Knowledge Vault thematic sectors
-  arquitetura: '#818cf8', // Electric Indigo
-  ia: '#a78bfa',          // Nebula Lavender
-  pessoas: '#fb923c',     // Plasma Orange
-  carreira: '#fcd34d',    // Solar Gold
-  cultura: '#e879f9',     // Supernova Magenta
-  sistemas: '#38bdf8',    // Neon Sky Blue
-  seguranca: '#f87171',   // Coral Red
-  daily: '#34d399',       // Emerald Green
+  // Knowledge Vault thematic sectors (canonical English)
+  architecture: '#818cf8', // Electric Indigo
+  ai: '#a78bfa',           // Nebula Lavender
+  people: '#fb923c',       // Plasma Orange
+  career: '#fcd34d',       // Solar Gold
+  culture: '#e879f9',      // Supernova Magenta
+  systems: '#38bdf8',      // Neon Sky Blue
+  security: '#f87171',     // Coral Red
+  daily: '#34d399',        // Emerald Green
+
+  // Legacy Portuguese sector aliases (backward compatibility)
+  arquitetura: '#818cf8',
+  ia: '#a78bfa',
+  pessoas: '#fb923c',
+  carreira: '#fcd34d',
+  cultura: '#e879f9',
+  sistemas: '#38bdf8',
+  seguranca: '#f87171',
 
   // Engineering, Platforms & Infrastructure
   saas: '#2dd4bf',        // Hyper Teal

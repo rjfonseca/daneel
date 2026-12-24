@@ -31,7 +31,7 @@ var auditCmd = &cobra.Command{
 	Long: `🔍 Daneel Cognitive Auditor & Session Miner
 
 Mines AI agent transcripts (e.g. Antigravity) to continuously improve the Second Brain:
-- Detects user corrections and syncs them to meta/guias/aprendizados-agente.md
+- Detects user corrections and syncs them to meta/guides/agent-learnings.md
 - Identifies repetitive multi-step prompts and proposes new SKILL.md scaffolds
 - Evaluates knowledge gaps and missed vault opportunities
 `,
@@ -150,7 +150,7 @@ var auditSessionsCmd = &cobra.Command{
 				passStyle.Render("✅"), report.AppliedLearnings, report.AppliedSkills)
 		} else {
 			fmt.Printf("%s Dry run mode. Run with %s to persist learnings to %s\n\n",
-				infoStyle.Render("💡"), warnStyle.Render("daneel audit sessions --apply"), passStyle.Render("meta/guias/aprendizados-agente.md"))
+				infoStyle.Render("💡"), warnStyle.Render("daneel audit sessions --apply"), passStyle.Render("meta/guides/agent-learnings.md"))
 		}
 
 		return nil
@@ -310,7 +310,7 @@ Runs a hybrid two-phase pipeline:
 				passStyle.Render("✅"), report.AppliedCount)
 		} else {
 			fmt.Printf("%s Dry run mode. Run with %s to persist evals to %s and metrics.\n\n",
-				infoStyle.Render("💡"), warnStyle.Render("daneel audit agents --apply"), passStyle.Render("meta/guias/aprendizados-agente.md"))
+				infoStyle.Render("💡"), warnStyle.Render("daneel audit agents --apply"), passStyle.Render("meta/guides/agent-learnings.md"))
 		}
 
 		return nil
@@ -363,7 +363,7 @@ func init() {
 	auditSessionsCmd.Flags().BoolVar(&auditDryRun, "dry-run", true, "Simulate without persisting changes to the vault")
 	auditSessionsCmd.Flags().BoolVar(&auditMineSkills, "mine-skills", false, "Focus on mining repetitive prompts into new skills")
 	auditSessionsCmd.Flags().BoolVar(&auditEvals, "evals", false, "Analyze agent questioning and missed opportunities")
-	auditSessionsCmd.Flags().BoolVar(&auditApply, "apply", false, "Persist extracted learnings to meta/guias/aprendizados-agente.md")
+	auditSessionsCmd.Flags().BoolVar(&auditApply, "apply", false, "Persist extracted learnings to meta/guides/agent-learnings.md")
 	auditSessionsCmd.Flags().StringVar(&auditBrainDir, "brain-dir", "", "Custom brain directory for session transcripts (testing)")
 
 	auditAgentsCmd.Flags().StringVar(&auditAgentsSince, "since", "48h", "Time window for agent log evaluation (e.g. 24h, 48h, 72h)")

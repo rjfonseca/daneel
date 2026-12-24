@@ -46,11 +46,11 @@ var eveningCmd = &cobra.Command{
 		fmt.Printf("• Total Hours Tracked: %.2fh\n\n", rep.TotalHours)
 
 		fmt.Println(dimStyle.Render("Staff Archetype Breakdown:"))
-		fmt.Printf("  • [A] Strategic (tempo-A_Estrategico):   %.2fh\n", rep.HoursByCategory["A"])
-		fmt.Printf("  • [B] Local Impact (tempo-B_ImpactoLocal): %.2fh\n", rep.HoursByCategory["B"])
-		fmt.Printf("  • [C] Glue Work (tempo-C_GlueWork):       %.2fh\n", rep.HoursByCategory["C"])
-		fmt.Printf("  • [D] Low Impact (tempo-D_LowImpact):     %.2fh\n", rep.HoursByCategory["D"])
-		fmt.Printf("  • [E] Overhead (tempo-E_Overhead):        %.2fh\n", rep.HoursByCategory["E"])
+		fmt.Printf("  • [A] Strategic (time-A_Strategic):       %.2fh\n", rep.HoursByCategory["A"])
+		fmt.Printf("  • [B] Local Impact (time-B_LocalImpact):  %.2fh\n", rep.HoursByCategory["B"])
+		fmt.Printf("  • [C] Glue Work (time-C_GlueWork):        %.2fh\n", rep.HoursByCategory["C"])
+		fmt.Printf("  • [D] Low Impact (time-D_LowImpact):      %.2fh\n", rep.HoursByCategory["D"])
+		fmt.Printf("  • [E] Overhead (time-E_Overhead):         %.2fh\n", rep.HoursByCategory["E"])
 
 		if len(rep.JiraAlerts) > 0 {
 			warnStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))

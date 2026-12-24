@@ -165,8 +165,8 @@ func TestClonerPipeline(t *testing.T) {
 	}
 
 	noteData, _ := os.ReadFile(notePath) //nolint:gosec // intentional
-	if !strings.Contains(string(noteData), "type: sistema") {
-		t.Errorf("expected OKF type 'sistema' in frontmatter")
+	if !strings.Contains(string(noteData), "type: system") {
+		t.Errorf("expected OKF type 'system' in frontmatter")
 	}
 	if !strings.Contains(string(noteData), "[Golang](../go/index.md)") {
 		t.Errorf("expected cross-link to Golang note")

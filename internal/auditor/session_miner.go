@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	correctionRegex = regexp.MustCompile(`(?i)(você demorou|não é aí|o caminho correto|o padrão é|deveria estar em|lembre-se de|nunca faça|não faça|está errado|corrija|não comite|use sempre|sempre use|atenção para|por favor lembre|evite|o certo é|regra:)`)
+	correctionRegex = regexp.MustCompile(`(?i)(you took too long|wrong path|correct path is|the standard is|should be in|remember to|never do|don't do|that's wrong|fix that|don't commit|always use|please remember|avoid|rule:|você demorou|não é aí|o caminho correto|o padrão é|deveria estar em|lembre-se de|nunca faça|não faça|está errado|corrija|não comite|use sempre|sempre use|atenção para|por favor lembre|evite|o certo é|regra:)`)
 
 	imperativeVerbRegex = regexp.MustCompile(`(?i)\b(pesquise|busque|procure|rode|execute|crie|gere|gerar|escreva|implemente|compile|teste|verifique|valide|suba|atualize|analise|extraia|search|run|execute|create|generate|write|implement|build|test|check|verify|update|analyze)\b`)
 
@@ -118,7 +118,7 @@ func (m *SessionMiner) Audit(ctx context.Context) (*AuditReport, error) {
 					SignalType:      SignalCorrection,
 					Topic:           topic,
 					Description:     desc,
-					SuggestedAction: "Sincronizar em meta/guias/aprendizados-agente.md",
+					SuggestedAction: "Sync to meta/guides/agent-learnings.md",
 					ConversationID:  convID,
 					Timestamp:       turn.Timestamp,
 				})
@@ -140,7 +140,7 @@ func (m *SessionMiner) Audit(ctx context.Context) (*AuditReport, error) {
 						SignalType:      SignalKnowledgeGap,
 						Topic:           topic,
 						Description:     cleanPrompt(turn.UserPrompt),
-						SuggestedAction: "Verificar ausência de documentação no Vault ou criar Harvester",
+						SuggestedAction: "Check for missing Vault documentation or configure a Harvester",
 						ConversationID:  convID,
 						Timestamp:       turn.Timestamp,
 					})

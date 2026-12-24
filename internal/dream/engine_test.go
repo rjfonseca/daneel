@@ -163,7 +163,7 @@ func TestFullDreamCycle_MissingWorkspaceHome(t *testing.T) {
 	if report.WorkspaceSummary == nil || report.WorkspaceSummary.TotalRepos != 0 {
 		t.Fatalf("expected an empty workspace summary: %+v", report.WorkspaceSummary)
 	}
-	path := filepath.Join(vaultDir, "notes", "organizacao", "moc-workspace-work.md")
+	path := filepath.Join(vaultDir, "notes", "organization", "moc-workspace-work.md")
 	if _, err := os.ReadFile(path); err != nil {
 		t.Fatalf("expected a catalog inside the vault: %v", err)
 	}
@@ -322,7 +322,7 @@ Alinhamento técnico sobre arquitetura de mensageria.
 		t.Errorf("expected 0 inbox triaged items, got %d", len(rep.InboxTriaged))
 	}
 
-	expectedPath := filepath.Join(tmpDir, "sources", "reunioes", "2026-11-04-reuniao-arquitetura.md")
+	expectedPath := filepath.Join(tmpDir, "sources", "meetings", "2026-11-04-reuniao-arquitetura.md")
 	if _, err := os.Stat(expectedPath); os.IsNotExist(err) {
 		t.Errorf("expected %s to exist on disk", expectedPath)
 	}

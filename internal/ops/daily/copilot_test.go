@@ -159,15 +159,15 @@ func TestRunMorning_ScaffoldsDailyAndIsIdempotent(t *testing.T) {
 	if !strings.Contains(content, "date: 2026-11-04") {
 		t.Errorf("content missing 'date: 2026-11-04'")
 	}
-	if !strings.Contains(content, "tempo-A_Estrategico: 0") {
-		t.Errorf("content missing 'tempo-A_Estrategico: 0'")
+	if !strings.Contains(content, "time-A_Strategic: 0") {
+		t.Errorf("content missing 'time-A_Strategic: 0'")
 	}
 	if !strings.Contains(content, "tags: [daily]") && !strings.Contains(content, "- daily") {
 		t.Errorf("content missing 'tags: [daily]'")
 	}
 
 	// Handoff assertions
-	if !strings.Contains(content, "## 🤝 Handoff do Copiloto (Daneel ➔ Ada)") {
+	if !strings.Contains(content, "## 🤝 Copilot Handoff (Daneel ➔ Ada)") {
 		t.Errorf("content missing Handoff title with owner Ada")
 	}
 	if !strings.Contains(content, "3 WikiLinks healed into relative Markdown links") {
@@ -242,7 +242,7 @@ tags: [daily]
 		t.Fatalf("failed to read injected file: %v", err)
 	}
 	injectedContent := string(injectedBytes)
-	if !strings.Contains(injectedContent, "## 🤝 Handoff do Copiloto (Daneel ➔ Ada)") {
+	if !strings.Contains(injectedContent, "## 🤝 Copilot Handoff (Daneel ➔ Ada)") {
 		t.Errorf("pre-existing file missing injected Handoff block")
 	}
 	if !strings.Contains(injectedContent, "## 🎯 Existing User Notes") {

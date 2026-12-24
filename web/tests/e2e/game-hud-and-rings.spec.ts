@@ -5,10 +5,10 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () => {
+test.describe('Game-Style HUD, ARMS Rings and Constellation Isolation', () => {
   const artifactDir = process.env.ARTIFACT_DIR || path.join(__dirname, '../../test-results');
 
-  test('Deve renderizar HUD cósmico minimalista, alternar modo cósmico e anéis ARMS', async ({ page }) => {
+  test('renders minimal cosmic HUD and toggles cosmic photons and ARMS rings', async ({ page }) => {
     test.setTimeout(90000);
     const errors: string[] = [];
     page.on('console', (msg) => {
@@ -22,13 +22,13 @@ test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () =
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1000);
 
-    // 1. Verifica barra superior cósmica e Big Numbers
+    // 1. Verify cosmic command bar and stats
     await expect(page.getByText('PRIME RADIANT')).toBeVisible();
     await expect(page.getByTestId('cosmic-stat-notes')).toHaveText('58');
     await expect(page.getByTestId('cosmic-stat-links')).toHaveText('104');
     await expect(page.getByTestId('cosmic-stat-harvesters')).toHaveText('5');
 
-    // Captura screenshot da visão inicial limpa (galaxy + HUD)
+    // Capture clean initial overview screenshot (galaxy + HUD)
     await page.screenshot({ 
       path: path.join(artifactDir, 'hud_game_galaxy_overview.png') 
     });
@@ -43,27 +43,27 @@ test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () =
     await expect(cosmicBtn).toBeVisible();
     await expect(cosmicBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // Desativa Modo Cósmico
+    // Disable cosmic photons
     await cosmicBtn.click();
     await page.waitForTimeout(600);
     await expect(cosmicBtn).toHaveAttribute('aria-pressed', 'false');
 
-    // Reativa Modo Cósmico
+    // Re-enable cosmic photons
     await cosmicBtn.click();
     await page.waitForTimeout(600);
     await expect(cosmicBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // Captura screenshot com Modo Cósmico ativo
+    // Capture screenshot with cosmic mode active
     await page.screenshot({ 
       path: path.join(artifactDir, 'hud_cosmic_mode_active.png') 
     });
 
-    // 3. Verifica Anéis ARMS toggle (desativa e reativa)
+    // 3. Verify ARMS rings toggle (off and back on)
     const ringsBtn = page.locator('[data-testid="toggle-cloak-perimeter"]');
     await expect(ringsBtn).toBeVisible();
     await expect(ringsBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // Desativa anéis ARMS (oculta anéis e estações)
+    // Disable ARMS rings (hides rings and stations)
     await ringsBtn.click();
     await page.waitForTimeout(600);
     await expect(ringsBtn).toHaveAttribute('aria-pressed', 'false');
@@ -71,7 +71,7 @@ test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () =
       path: path.join(artifactDir, 'hud_arms_toggled_off.png') 
     });
 
-    // Reativa anéis ARMS
+    // Re-enable ARMS rings
     await ringsBtn.click();
     await page.waitForTimeout(600);
     await expect(ringsBtn).toHaveAttribute('aria-pressed', 'true');
@@ -80,7 +80,7 @@ test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () =
     await viewBtn.click();
     await page.waitForTimeout(300);
 
-    // 4. Abre menu de controles sob demanda
+    // 4. Open controls menu on demand
     const controlsBtn = page.locator('[data-testid="toggle-controls-btn"]');
     await controlsBtn.click();
     await page.waitForTimeout(500);
@@ -90,77 +90,77 @@ test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () =
     await expect(page.locator('[data-testid="max-nebulas-value"]')).toHaveText('6');
     await expect(page.locator('[data-testid="edge-mode-auto"]')).toBeVisible();
 
-    // Fecha menu de controles
+    // Close controls menu
     await controlsBtn.click();
     await expect(controlsPopover).not.toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('Deve buscar nota, isolar constelação e renderizar FloatingNoteCard HUD', async ({ page }) => {
+  test('searches a note, isolates its constellation, and renders FloatingNoteCard HUD', async ({ page }) => {
     test.setTimeout(60000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1000);
 
-    // 1. Abre busca via HUD Quick Search (Cmd+K)
+    // 1. Open search via HUD Quick Search (Cmd+K)
     const searchBtn = page.locator('[data-testid="quick-search-btn"]');
     await searchBtn.click();
     await page.waitForTimeout(500);
 
-    // Digita query de busca
+    // Type search query
     const searchInput = page.locator('input[placeholder*="Search notes"]');
     await expect(searchInput).toBeVisible();
     await searchInput.fill('architecture example 0');
     await page.waitForTimeout(1000);
 
-    // Seleciona um resultado de nota (ignora categoria NEBULOSA / NEBULA)
+    // Select a note result (ignore NEBULA category items)
     const noteOption = page.getByRole('option').filter({ hasText: 'notes/architecture/note-0.md' });
     await expect(noteOption).toBeVisible({ timeout: 5000 });
     await noteOption.click();
     await page.waitForTimeout(1500);
 
-    // 2. Verifica presença do FloatingNoteCard
+    // 2. Verify FloatingNoteCard is visible
     const floatingHud = page.locator('[data-testid="floating-note-hud"]');
     await expect(floatingHud).toBeVisible();
 
-    // 3. Verifica Badge de Isolamento de Constelação ativo
+    // 3. Verify Isolated Constellation badge is active
     const constellationBadge = page.locator('[data-testid="constellation-hud-badge"]');
     await expect(constellationBadge).toBeVisible();
     await expect(constellationBadge).toHaveText(/Isolated Constellation/);
 
-    // Captura screenshot da constelação isolada com floating HUD
+    // Capture screenshot of isolated constellation with floating HUD
     await page.screenshot({ 
       path: path.join(artifactDir, 'hud_constellation_isolation_active.png') 
     });
 
-    // 4. Maximiza e restaura o HUD
+    // 4. Maximize and restore the HUD
     const maxBtn = page.locator('[data-testid="toggle-maximize-note"]');
     await maxBtn.click();
     await page.waitForTimeout(500);
     await maxBtn.click();
     await page.waitForTimeout(500);
 
-    // 5. Restaura constelação via badge
+    // 5. Restore full galaxy via badge
     await constellationBadge.click();
     await page.waitForTimeout(800);
     await expect(constellationBadge).not.toBeVisible();
 
-    // Fecha HUD
+    // Close HUD
     const closeBtn = page.locator('[data-testid="close-note-drawer"]');
     await closeBtn.click();
     await expect(floatingHud).not.toBeVisible();
   });
 
-  test('Deve inspecionar satélite orbital ARMS com telemetria holográfica', async ({ page }) => {
+  test('inspects an ARMS orbital satellite with holographic telemetry', async ({ page }) => {
     test.setTimeout(60000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1000);
 
-    // Abre busca para localizar estação orbital Harvester
+    // Open search to locate a Harvester orbital station
     const searchBtn = page.locator('[data-testid="quick-search-btn"]');
     await searchBtn.click();
     await page.waitForTimeout(500);
@@ -174,7 +174,7 @@ test.describe('HUD Estilo Jogo, Anéis ARMS e Isolamento de Constelação', () =
     await harvesterOption.click();
     await page.waitForTimeout(1500);
 
-    // Verifica se abriu card de inspeção holográfico ARMS
+    // Verify ARMS inspector card opened
     const inspectorCard = page.locator('[data-testid="arms-inspector-card"]');
     await expect(inspectorCard).toBeVisible();
     await expect(inspectorCard.getByText('online', { exact: true })).toBeVisible();

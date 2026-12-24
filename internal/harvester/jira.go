@@ -321,7 +321,7 @@ func (h *JiraHarvester) Harvest(ctx context.Context) (*HarvestStats, error) { //
 
 	now := h.now()
 	inReviewThreshold := h.inReviewThreshold()
-	mocContent := "# 📌 MOC: Tickets Ativos\n\n"
+	mocContent := "# 📌 MOC: Active Tickets\n\n"
 
 	for _, query := range h.cfg.Jira.Queries {
 		mocContent += fmt.Sprintf("## 🚀 %s\n", query.Name)
@@ -424,14 +424,14 @@ func (h *JiraHarvester) Harvest(ctx context.Context) (*HarvestStats, error) { //
 		mocContent += "\n"
 	}
 
-	// Write MOC
-	mocDir := filepath.Join(h.vaultPath, "notes", "processos") //nolint:misspell // canonical Portuguese vault category
-	os.MkdirAll(mocDir, 0750)                                  //nolint:errcheck,gosec
-	mocFile := filepath.Join(mocDir, "moc-tickets-ativos.md")
+	// Write MOC using canonical English or existing legacy Portuguese path
+	mocRel := config.ActiveTicketsMOCPath(h.vaultPath)
+	mocFile := filepath.Join(h.vaultPath, filepath.FromSlash(mocRel))
+	os.MkdirAll(filepath.Dir(mocFile), 0750)        //nolint:errcheck,gosec
 	os.WriteFile(mocFile, []byte(mocContent), 0600) //nolint:errcheck,gosec
 
 	stats.DurationMs = time.Since(start).Milliseconds()
-	stats.OutputDir = filepath.Join(h.vaultPath, "notes", "processos", "moc-tickets-ativos.md") //nolint:misspell // canonical Portuguese vault category
+	stats.OutputDir = mocFile
 
 	return stats, nil
 }
@@ -459,7 +459,7 @@ func (h *JiraHarvester) formatIssue(issue jiraIssue, domain, targetDir string, e
 	var sb strings.Builder
 	sb.WriteString("---\n")
 	sb.WriteString("type: source\n")
-	sb.WriteString("subtipo: ticket-jira\n")
+	sb.WriteString("subtype: jira-ticket\n")
 	fmt.Fprintf(&sb, "id: %s\n", issue.Key)
 	fmt.Fprintf(&sb, "status: %s\n", issue.Fields.Status.Name)
 	fmt.Fprintf(&sb, "flagged: %t\n", enrich.flagged)
@@ -483,17 +483,17 @@ func (h *JiraHarvester) formatIssue(issue jiraIssue, domain, targetDir string, e
 	sb.WriteString("---\n\n")
 
 	fmt.Fprintf(&sb, "# [%s] %s\n\n", issue.Key, issue.Fields.Summary)
-	fmt.Fprintf(&sb, "**Link:** [Visualizar no Jira](https://%s/browse/%s)\n\n", domain, issue.Key)
+	fmt.Fprintf(&sb, "**Link:** [View in Jira](https://%s/browse/%s)\n\n", domain, issue.Key)
 
-	sb.WriteString("## Descrição\n")
+	sb.WriteString("## Description\n")
 	if issue.RenderedFields != nil && issue.RenderedFields.Description != "" {
 		sb.WriteString(issue.RenderedFields.Description + "\n")
 	} else {
-		sb.WriteString("Sem descrição.\n")
+		sb.WriteString("No description provided.\n")
 	}
 
 	if issue.RenderedFields != nil && len(issue.RenderedFields.Comment.Comments) > 0 {
-		sb.WriteString("\n## Comentários\n")
+		sb.WriteString("\n## Comments\n")
 		for _, c := range issue.RenderedFields.Comment.Comments {
 			cDate := c.Created
 			if len(cDate) > 10 {

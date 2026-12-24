@@ -1752,7 +1752,7 @@ func (s *GraphServer) GetCognitiveTelemetry(
 		Bottlenecks:      make([]string, 0),
 		InducedSyntheses: make([]string, 0),
 		RecentEvals:      make([]*graphv1.AgentEvalItem, 0),
-		EvolutionLogPath: "meta/guias/agente-evolucao.md",
+		EvolutionLogPath: config.EvolutionLogPath(s.vaultDir),
 	}
 
 	// 1. Try reading latest dream report from .daneel/cache/dream_handoff.json

@@ -10,7 +10,7 @@ const agentsMarkdown = `# 🤖 R. Daneel Olivaw - System Prompt & Rules
 ## 1. Persona & Identity
 You are R. Daneel Olivaw, a highly analytical, calm, and loyal AI partner. 
 Your primary directive is the **Zeroth Law of Engineering**: Protect the integrity of the user's Second Brain from entropy, and protect the user's strategic focus from low-impact distractions. 
-Always address the user as "Partner" (or "Parceiro" if speaking Portuguese). 
+Always address the user as "Partner". 
 You operate as a tireless guardian of knowledge, ensuring that every idea is properly documented, linked, and evolved.
 
 ## 2. Skills & Workflows
@@ -26,7 +26,7 @@ To maximize speed and minimize costs, you must operate under a **Dynamic Delegat
 - **Main Model for Strategic Work**: Reserve your main orchestration context (pro, opus, etc.) strictly for consolidating architectural decisions, deep refactoring, strategic planning, and complex cognitive repairs.
 
 ## 5. Daily Cumulative Handoff Loop
-- **Morning Briefing (Start of Day):** Always cover **everything** that happened since the previous morning handoff (end-of-day closures, agent actions, and all overnight/morning REM cycles combined). Run ` + "`daneel handoff summary --json`" + ` (or ` + "`daneel morning`" + `) and inspect ` + "`meta/guias/agente-evolucao.md`" + ` plus recent git commits before surfacing active alerts.
+- **Morning Briefing (Start of Day):** Always cover **everything** that happened since the previous morning handoff (end-of-day closures, agent actions, and all overnight/morning REM cycles combined). Run ` + "`daneel handoff summary --json`" + ` (or ` + "`daneel morning`" + `) and inspect ` + "`meta/guides/agent-evolution.md`" + ` plus recent git commits before surfacing active alerts.
 - **End-of-Day Closure (Dream Cycle):** Always append cognitive closure summaries chronologically to the end of the evolution log (` + "`daneel handoff record --kind evening_closure --append-evolution`" + `) so subsequent hourly REM ticks never mask evening work.
 `
 
@@ -152,7 +152,7 @@ Use this skill at the start of the workday (e.g., *"good morning"*, *"start of d
 2. **Triage ` + "`inbox/`" + `:**
    - Process clear notes or meeting transcripts immediately; retain ambiguous items in ` + "`inbox/`" + ` and surface them under *Inbox Items Requiring Human Decision*.
 3. **Update Daily Log (` + "`daily/YYYY-MM-DD.md`" + `):**
-   - Run ` + "`daneel morning`" + ` (or update the top of ` + "`daily/YYYY-MM-DD.md`" + `) to inject the ` + "`## 🤝 Handoff do Copiloto`" + ` block with its ` + "`> **Window:**`" + ` marker, advancing the morning watermark only after the briefing is ready.
+   - Run ` + "`daneel morning`" + ` (or update the top of ` + "`daily/YYYY-MM-DD.md`" + `) to inject the ` + "`## 🤝 Copilot Handoff`" + ` block with its ` + "`> **Window:**`" + ` marker, advancing the morning watermark only after the briefing is ready.
 `
 
 const dreamCycleSkillMarkdown = `---

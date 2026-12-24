@@ -17,6 +17,7 @@ import (
 
 	_ "modernc.org/sqlite" //nolint:revive
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/vault"
 )
 
@@ -769,7 +770,7 @@ func (e *Engine) writeBatchToDB(
 			_, _ = stmtInsertLink.ExecContext(ctx, l.SourceRelPath, l.TargetRelPath, l.LinkText)
 		}
 
-		if n.NoteType == "person" || strings.HasPrefix(n.RelPath, "notes/pessoas/") || strings.HasPrefix(n.RelPath, "meta/pessoas/") {
+		if n.NoteType == "person" || config.IsPeoplePath(n.RelPath) {
 			cleanName := cleanPersonName(n.Title)
 			role := getExtraString(n.FM.Extra, "role", "cargo")
 			squad := getExtraString(n.FM.Extra, "squad", "equipe", "time")
@@ -1126,7 +1127,7 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 		return err
 	}
 
-	if note.NoteType == "person" || strings.HasPrefix(note.RelPath, "notes/pessoas/") || strings.HasPrefix(note.RelPath, "meta/pessoas/") {
+	if note.NoteType == "person" || config.IsPeoplePath(note.RelPath) {
 		cleanName := cleanPersonName(note.Title)
 		role := getExtraString(note.FM.Extra, "role", "cargo")
 		squad := getExtraString(note.FM.Extra, "squad", "equipe", "time")

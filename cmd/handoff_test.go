@@ -52,10 +52,10 @@ func TestHandoffRecordAndSummaryCLI(t *testing.T) {
 		t.Errorf("expected evening_closure in record JSON output, got: %s", recOut)
 	}
 
-	// Verify meta/guias/agente-evolucao.md was appended
-	evoBytes, err := os.ReadFile(filepath.Join(tempVault, "meta", "guias", "agente-evolucao.md"))
+	// Verify meta/guides/agent-evolution.md was appended
+	evoBytes, err := os.ReadFile(filepath.Join(tempVault, "meta", "guides", "agent-evolution.md"))
 	if err != nil {
-		t.Fatalf("expected agente-evolucao.md to be created: %v", err)
+		t.Fatalf("expected agent-evolution.md to be created: %v", err)
 	}
 	if !strings.Contains(string(evoBytes), "Completed end-of-day telemetry and promoted architecture note") {
 		t.Errorf("expected summary in evolution log, got:\n%s", string(evoBytes))

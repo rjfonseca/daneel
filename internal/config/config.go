@@ -519,21 +519,21 @@ func GlobalConfigFile() string {
 // DefaultCategories returns the standard OKF knowledge categories.
 func DefaultCategories() []CategoryConfig {
 	return []CategoryConfig{
-		{ID: "arquitetura", Title: "Software Architecture", Desc: "C4 model, DDD, hexagonal architecture, microservices, sagas, caching, and resilience"},
-		{ID: "dados", Title: "Data & Messaging", Desc: "Elasticsearch, sharding, CDC, Apache Beam, Protobuf, CBOR, and gRPC"},
-		{ID: "engenharia", Title: "Software Engineering", Desc: "Clean Code, SOLID, 12-Factor App, design patterns, and technical debt"},
-		{ID: "ferramentas", Title: "Tooling & Productivity", Desc: "Neovim, Emacs, Tmux, Git, CLI Tools, Taskfile, and Mise"},
+		{ID: "architecture", Title: "Software Architecture", Desc: "C4 model, DDD, hexagonal architecture, microservices, sagas, caching, and resilience"},
+		{ID: "data", Title: "Data & Messaging", Desc: "Elasticsearch, sharding, CDC, Apache Beam, Protobuf, CBOR, and gRPC"},
+		{ID: "engineering", Title: "Software Engineering", Desc: "Clean Code, SOLID, 12-Factor App, design patterns, and technical debt"},
+		{ID: "tools", Title: "Tooling & Productivity", Desc: "Neovim, Emacs, Tmux, Git, CLI Tools, Taskfile, and Mise"},
 		{ID: "go", Title: "Golang", Desc: "Runtime, memory arenas, struct padding, profiling, SDK facade, and concurrency"},
-		{ID: "ia", Title: "Artificial Intelligence", Desc: "RAG, LLMs, autonomous agents, MCP, prompts, SPDD, and workflows"},
+		{ID: "ai", Title: "Artificial Intelligence", Desc: "RAG, LLMs, autonomous agents, MCP, prompts, SPDD, and workflows"},
 		{ID: "infra", Title: "Infrastructure & SRE", Desc: "Kubernetes, KEDA, Docker, Linux, SystemD, BTRFS, and Terraform"},
-		{ID: "linguagens", Title: "Programming Languages", Desc: "Rust, Bash, Lua, Haskell, Scala, Java, Clojure, and PHP"},
-		{ID: "observabilidade", Title: "Observability", Desc: "OpenTelemetry, Prometheus, distributed tracing, and 4 Key Metrics"},
-		{ID: "organizacao", Title: "Organization & Tribes", Desc: "Squad topologies, engineering epics, and company initiatives"},
-		{ID: "pessoas", Title: "People & Network", Desc: "1:1s history, mentorships, peer relationships, and team profiles"},
-		{ID: "carreira", Title: "Career & Leadership", Desc: "Staff engineering, goals, evaluations, career frameworks, and personal growth"},
-		{ID: "processos", Title: "Processes & Methodologies", Desc: "RFCs, PRDs, code reviews, agile methodologies, and GTD"}, //nolint:misspell // canonical Portuguese vault category
-		{ID: "seguranca", Title: "Security & Networking", Desc: "Real IP rate limiting, SSL/TLS, SPIFFE, SSH Agent, and CVE management"},
-		{ID: "sistemas", Title: "Systems & Services", Desc: "Local repositories, API catalogs, and microservices"},
+		{ID: "languages", Title: "Programming Languages", Desc: "Rust, Bash, Lua, Haskell, Scala, Java, Clojure, and PHP"},
+		{ID: "observability", Title: "Observability", Desc: "OpenTelemetry, Prometheus, distributed tracing, and 4 Key Metrics"},
+		{ID: "organization", Title: "Organization & Tribes", Desc: "Squad topologies, engineering epics, and company initiatives"},
+		{ID: "people", Title: "People & Network", Desc: "1:1s history, mentorships, peer relationships, and team profiles"},
+		{ID: "career", Title: "Career & Leadership", Desc: "Staff engineering, goals, evaluations, career frameworks, and personal growth"},
+		{ID: "processes", Title: "Processes & Methodologies", Desc: "RFCs, PRDs, code reviews, agile methodologies, and GTD"},
+		{ID: "security", Title: "Security & Networking", Desc: "Real IP rate limiting, SSL/TLS, SPIFFE, SSH Agent, and CVE management"},
+		{ID: "systems", Title: "Systems & Services", Desc: "Local repositories, API catalogs, and microservices"},
 	}
 }
 
@@ -541,14 +541,14 @@ func DefaultCategories() []CategoryConfig {
 func DefaultTaxonomyArchetypes() []ArchetypeConfig {
 	return []ArchetypeConfig{
 		{
-			ID:          "A_Estrategico",
+			ID:          "A_Strategic",
 			Name:        "Strategic & Architecture",
 			Description: "Technical vision, RFCs, product strategy, and long-term initiatives",
 			Keywords:    []string{"rfc", "arquitetura", "architecture", "visao", "vision", "longo prazo", "long-term", "estrategia", "strategy", "plataforma", "platform"},
 			TargetMin:   30.0,
 		},
 		{
-			ID:          "B_ImpactoLocal",
+			ID:          "B_LocalImpact",
 			Name:        "Local Impact & Execution",
 			Description: "Bug fixes, PRs, refactors, SDKs, PoCs, and direct team support",
 			Keywords:    []string{"fix", "bug", "pentest", "rate limit", "sdk", "mr", "pr", "poc", "refactor"},
@@ -575,13 +575,13 @@ func DefaultTaxonomyArchetypes() []ArchetypeConfig {
 func DefaultRadarItems() []RadarItem {
 	return []RadarItem{
 		{
-			Name:        "Plataforma de Agentes",
+			Name:        "Agent Platform",
 			Type:        "business",
 			Description: "Autonomous agents and engineering copilots platform via MCP",
 			Keywords:    []string{"agentes", "agents", "mcp", "jarvis", "daneel", "llm platform"},
 		},
 		{
-			Name:        "Dívida Técnica & Fricção",
+			Name:        "Technical Debt & Friction",
 			Type:        "friction",
 			Description: "Early detection of operational bottlenecks, defects, and security issues",
 			Keywords:    []string{"pentest", "rate limit", "resiliencia", "resilience", "ofensores", "cve", "seguranca", "security", "incidente", "incident", "bug", "bloqueio", "blocker"},

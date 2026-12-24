@@ -75,7 +75,7 @@ export function getSkillParameters(routineName: string): SkillParameterDef[] {
         key: 'focus_domain',
         label: 'Focus Domain (Optional)',
         type: 'text',
-        placeholder: 'e.g. notes/arquitetura, notes/pessoas',
+        placeholder: 'e.g. notes/architecture, notes/people',
       },
     ];
   }

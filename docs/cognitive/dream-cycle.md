@@ -48,7 +48,7 @@ Aggregates daily logs (`daily/YYYY-MM-DD.md`) over a configurable temporal windo
 
 ### Phase 3: Zettelkasten Inbox Triage & Emerging Concepts
 Unprocessed files in `inbox/` are scanned and evaluated against configured routing rules:
-- Matches keywords to destination categories (e.g., `notes/ia`, `notes/arquitetura`, `notes/processos`).
+- Matches keywords to destination categories (e.g., `notes/ai`, `notes/architecture`, `notes/processes`).
 - Discovers emerging concepts and topics from daily entries and backlog tickets.
 - Generates interactive handoff questions cached in `.daneel/cache/dream_handoff.json`.
 
@@ -57,12 +57,12 @@ Evaluates the internal health and efficiency of the Dream Engine execution:
 - Tracks precise duration (`duration_ms`) and item throughput across each phase.
 - Detects graph entropy bottlenecks: broken links, high inbox density ($\ge 10$ items), and missing canonical MOCs.
 - Generates self-healing recommendations and skill refactoring proposals.
-- Synchronizes metrics in `meta/dashboard-metricas.md` under section `## 🧠 4. Metacognição & Evolução Autônoma do Agente`.
+- Synchronizes metrics in `meta/metrics-dashboard.md` under section `## 🧠 4. Metacognition & Autonomous Agent Evolution`.
 
 ### Phase 5: Active Knowledge Synthesis Induction & Evolution Log
 Proactively bridges disparate domains into cohesive Zettelkasten syntheses:
-- Connects emerging concepts with top active systems to scaffold synthesis candidate notes (`type: sintese`, `status: draft`) in `notes/sinteses/` (or `inbox/`).
-- Appends an immutable, chronological execution record into `meta/guias/agente-evolucao.md` documenting reference dates, cycle runtimes, detected bottlenecks, and induced syntheses.
+- Connects emerging concepts with top active systems to scaffold synthesis candidate notes (`type: synthesis`, `status: draft`) in `notes/syntheses/` (or `inbox/`).
+- Appends an immutable, chronological execution record into `meta/guides/agent-evolution.md` documenting reference dates, cycle runtimes, detected bottlenecks, and induced syntheses.
 
 ---
 

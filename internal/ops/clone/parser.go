@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	ErrInvalidGitURL = errors.New("URL ou identificador de repositório Git inválido") //nolint:revive
+	ErrInvalidGitURL = errors.New("invalid Git repository URL or identifier") //nolint:revive
 )
 
 // GitTarget contains the parsed components of a remote repository.

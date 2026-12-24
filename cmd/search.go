@@ -224,7 +224,7 @@ func init() {
 	_ = searchCmd.RegisterFlagCompletionFunc("scope", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) { //nolint:revive
 		return []string{"all", "tech", "meta", "daily", "inbox", "sources", "public"}, cobra.ShellCompDirectiveNoFileComp
 	})
-	searchCmd.Flags().StringVarP(&searchType, "type", "t", "", "Filter by OKF note type (e.g. rfc, adr, arquitetura, person)")
+	searchCmd.Flags().StringVarP(&searchType, "type", "t", "", "Filter by OKF note type (e.g. rfc, adr, architecture, person)")
 	searchCmd.Flags().StringVar(&searchTag, "tag", "", "Filter by specific tag (e.g. kafka, ci-cd)")
 	searchCmd.Flags().IntVarP(&searchLimit, "limit", "l", 10, "Maximum number of results to return")
 	searchCmd.Flags().BoolVarP(&searchReindex, "reindex", "r", false, "Force complete reindexing of all notes")

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/git"
 )
 
@@ -93,7 +94,7 @@ func (s *Scanner) Scan(syncClean bool) (*WorkspaceReport, error) {
 		Categories:  make(map[string][]RepoInfo),
 		DirtyRepos:  []RepoInfo{},
 		ScannedAt:   time.Now().Format(time.RFC3339),
-		MOCFilePath: filepath.Join(s.vaultRoot, "notes", "organizacao", "moc-workspace-work.md"),
+		MOCFilePath: filepath.Join(s.vaultRoot, filepath.FromSlash(config.WorkspaceMOCPath(s.vaultRoot))),
 	}
 	if _, err := os.Stat(s.workRoot); os.IsNotExist(err) {
 		return report, nil

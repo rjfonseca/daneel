@@ -1,0 +1,330 @@
+//nolint:revive // package comment not required
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// ResolveExistingOrCanonical returns the canonical English relative path if it exists on disk,
+// otherwise the first legacy Portuguese relative path that exists on disk,
+// otherwise the canonical English relative path (for fresh vaults).
+func ResolveExistingOrCanonical(vaultRoot, canonicalRel string, legacyRels ...string) string {
+	canon := filepath.ToSlash(canonicalRel)
+	if vaultRoot == "" {
+		return canon
+	}
+	if _, err := os.Stat(filepath.Join(vaultRoot, filepath.FromSlash(canon))); err == nil {
+		return canon
+	}
+	for _, legacy := range legacyRels {
+		leg := filepath.ToSlash(legacy)
+		if _, err := os.Stat(filepath.Join(vaultRoot, filepath.FromSlash(leg))); err == nil {
+			return leg
+		}
+	}
+	return canon
+}
+
+// ResolveExistingDirs returns all existing absolute directories in priority order
+// (canonical first, then legacy fallbacks), deduplicated.
+func ResolveExistingDirs(vaultRoot, canonicalRel string, legacyRels ...string) []string {
+	if vaultRoot == "" {
+		return nil
+	}
+	candidates := make([]string, 0, 1+len(legacyRels))
+	candidates = append(candidates, canonicalRel)
+	candidates = append(candidates, legacyRels...)
+
+	seen := make(map[string]bool, len(candidates))
+	var out []string
+	for _, rel := range candidates {
+		abs := filepath.Clean(filepath.Join(vaultRoot, filepath.FromSlash(rel)))
+		if seen[abs] {
+			continue
+		}
+		if info, err := os.Stat(abs); err == nil && info.IsDir() {
+			seen[abs] = true
+			out = append(out, abs)
+		}
+	}
+	return out
+}
+
+func pathExists(vaultRoot, rel string) bool {
+	if vaultRoot == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(vaultRoot, filepath.FromSlash(rel)))
+	return err == nil
+}
+
+// PeopleDir returns the resolved relative path for people profiles.
+func PeopleDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/people", "notes/pessoas", "meta/pessoas")
+}
+
+// AllPeopleDirs returns all existing absolute people directories in priority order.
+func AllPeopleDirs(vaultRoot string) []string {
+	return ResolveExistingDirs(vaultRoot, "notes/people", "notes/pessoas", "meta/pessoas")
+}
+
+// IsPeoplePath reports whether relPath belongs to a canonical or legacy people directory.
+func IsPeoplePath(relPath string) bool {
+	p := strings.TrimPrefix(filepath.ToSlash(relPath), "./")
+	return strings.HasPrefix(p, "notes/people/") ||
+		strings.HasPrefix(p, "notes/pessoas/") ||
+		strings.HasPrefix(p, "meta/people/") ||
+		strings.HasPrefix(p, "meta/pessoas/")
+}
+
+// IsPeopleMOC reports whether filename matches the canonical or legacy people MOC.
+func IsPeopleMOC(filename string) bool {
+	base := strings.ToLower(filepath.Base(filename))
+	return base == "moc-people.md" || base == "moc-pessoas.md"
+}
+
+// SystemsDir returns the resolved relative path for system notes.
+func SystemsDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/systems", "notes/sistemas")
+}
+
+// SystemsMOCPath returns the resolved relative path for the systems Map of Content.
+func SystemsMOCPath(vaultRoot string) string {
+	const canonical = "notes/systems/moc-systems.md"
+	const legacy = "notes/sistemas/moc-sistemas.md"
+	if vaultRoot == "" {
+		return canonical
+	}
+	if pathExists(vaultRoot, canonical) {
+		return canonical
+	}
+	if pathExists(vaultRoot, legacy) {
+		return legacy
+	}
+	if pathExists(vaultRoot, "notes/sistemas") && !pathExists(vaultRoot, "notes/systems") {
+		return legacy
+	}
+	return canonical
+}
+
+// SynthesesDir returns the resolved relative path for Dream Cycle synthesis notes.
+func SynthesesDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/syntheses", "notes/sinteses")
+}
+
+// ProcessesDir returns the resolved relative path for processes notes.
+func ProcessesDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/processes", "notes/processos") //nolint:misspell // legacy Portuguese vault fallback
+}
+
+// ActiveTicketsMOCPath returns the resolved relative path for the active Jira tickets MOC.
+func ActiveTicketsMOCPath(vaultRoot string) string {
+	const canonical = "notes/processes/moc-active-tickets.md"
+	const legacy = "notes/processos/moc-tickets-ativos.md" //nolint:misspell // legacy Portuguese vault fallback
+	if vaultRoot == "" {
+		return canonical
+	}
+	if pathExists(vaultRoot, canonical) {
+		return canonical
+	}
+	if pathExists(vaultRoot, legacy) {
+		return legacy
+	}
+	if pathExists(vaultRoot, "notes/processos") && !pathExists(vaultRoot, "notes/processes") { //nolint:misspell // legacy Portuguese vault fallback
+		return legacy
+	}
+	return canonical
+}
+
+// OrganizationDir returns the resolved relative path for organization notes.
+func OrganizationDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/organization", "notes/organizacao")
+}
+
+// WorkspaceMOCPath returns the resolved relative path for the workspace repositories MOC.
+func WorkspaceMOCPath(vaultRoot string) string {
+	const canonical = "notes/organization/moc-workspace-work.md"
+	const legacy = "notes/organizacao/moc-workspace-work.md"
+	if vaultRoot == "" {
+		return canonical
+	}
+	if pathExists(vaultRoot, canonical) {
+		return canonical
+	}
+	if pathExists(vaultRoot, legacy) {
+		return legacy
+	}
+	if pathExists(vaultRoot, "notes/organizacao") && !pathExists(vaultRoot, "notes/organization") {
+		return legacy
+	}
+	return canonical
+}
+
+// CareerDir returns the resolved relative path for career notes.
+func CareerDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/career", "notes/carreira", "meta/carreira")
+}
+
+// EvaluationsDir returns the resolved relative path for performance evaluations.
+func EvaluationsDir(vaultRoot string) string {
+	const canonical = "notes/career/evaluations"
+	const legacy = "notes/carreira/avaliacoes"
+	if vaultRoot == "" {
+		return canonical
+	}
+	if pathExists(vaultRoot, canonical) {
+		return canonical
+	}
+	if pathExists(vaultRoot, legacy) {
+		return legacy
+	}
+	if pathExists(vaultRoot, "notes/carreira") && !pathExists(vaultRoot, "notes/career") {
+		return legacy
+	}
+	return canonical
+}
+
+// WeeklySummaryPath returns the resolved relative path for the weekly summary / active backlog note.
+func WeeklySummaryPath(vaultRoot string, year int) string {
+	canonical := fmt.Sprintf("notes/career/weekly-summary-%d.md", year)
+	legacy := []string{
+		"notes/career/weekly-summary.md",
+		fmt.Sprintf("notes/carreira/sumario-semanal-atividades-impactos-%d.md", year), //nolint:misspell // legacy Portuguese vault fallback
+		fmt.Sprintf("meta/carreira/sumario-semanal-atividades-impactos-%d.md", year),  //nolint:misspell // legacy Portuguese vault fallback
+	}
+	if year != 2026 {
+		legacy = append(legacy,
+			"notes/carreira/sumario-semanal-atividades-impactos-2026.md",
+			"meta/carreira/sumario-semanal-atividades-impactos-2026.md",
+		)
+	}
+	return ResolveExistingOrCanonical(vaultRoot, canonical, legacy...)
+}
+
+// MeetingsDir returns the resolved relative path for archived meeting notes.
+func MeetingsDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "sources/meetings", "sources/reunioes")
+}
+
+// AllMeetingsDirs returns all existing absolute meetings directories in priority order.
+func AllMeetingsDirs(vaultRoot string) []string {
+	return ResolveExistingDirs(vaultRoot, "sources/meetings", "sources/reunioes")
+}
+
+// GuidesDir returns the resolved relative path for meta guides.
+func GuidesDir(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "meta/guides", "meta/guias")
+}
+
+// EvolutionLogPath returns the resolved relative path for the agent evolution log.
+func EvolutionLogPath(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "meta/guides/agent-evolution.md", "meta/guias/agente-evolucao.md")
+}
+
+// LearningsGuidePath returns the resolved relative path for the agent learnings guide.
+func LearningsGuidePath(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "meta/guides/agent-learnings.md", "meta/guias/aprendizados-agente.md")
+}
+
+// MetricsDashboardPath returns the resolved relative path for the metrics dashboard.
+func MetricsDashboardPath(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "meta/metrics-dashboard.md", "meta/dashboard-metricas.md")
+}
+
+// MasterMOCPath returns the resolved relative path for the master vault index MOC.
+func MasterMOCPath(vaultRoot string) string {
+	return ResolveExistingOrCanonical(vaultRoot, "notes/moc-master-index.md", "notes/moc-indice-geral.md")
+}
+
+var archetypeAliasMap = map[string][]string{
+	"A_Strategic":    {"A_Estrategico"},
+	"A_Estrategico":  {"A_Strategic"},
+	"B_LocalImpact":  {"B_ImpactoLocal"},
+	"B_ImpactoLocal": {"B_LocalImpact"},
+	"C_GlueWork":     {},
+	"D_LowImpact":    {},
+	"E_Overhead":     {},
+}
+
+// ShortArchetypeCode returns the leading single-letter/prefix code of an archetype ID (e.g. "A_Strategic" -> "A").
+func ShortArchetypeCode(archID string) string {
+	if idx := strings.IndexByte(archID, '_'); idx > 0 {
+		return archID[:idx]
+	}
+	return archID
+}
+
+// ArchetypeAliases returns legacy/canonical alternate IDs and the short code for an archetype ID.
+func ArchetypeAliases(archID string) []string {
+	var aliases []string
+	seen := map[string]bool{archID: true}
+	for _, a := range archetypeAliasMap[archID] {
+		if a != "" && !seen[a] {
+			seen[a] = true
+			aliases = append(aliases, a)
+		}
+	}
+	if sc := ShortArchetypeCode(archID); sc != "" && !seen[sc] {
+		aliases = append(aliases, sc)
+	}
+	return aliases
+}
+
+// LookupArchetypeHours extracts numeric hours for archID from YAML frontmatter,
+// checking canonical `time-<id>`, legacy `tempo-<id>`, raw `<id>`, plus aliases and short codes.
+func LookupArchetypeHours(rawFM map[string]interface{}, archID string) float64 {
+	if rawFM == nil {
+		return 0
+	}
+	ids := append([]string{archID}, ArchetypeAliases(archID)...)
+	for _, id := range ids {
+		for _, key := range []string{"time-" + id, "tempo-" + id, id} {
+			if v, ok := rawFM[key]; ok {
+				if f := anyToFloat(v); f != 0 {
+					return f
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// LookupArchetypeMetric looks up a metric value by archetype ID, then aliases, then short code.
+func LookupArchetypeMetric(m map[string]float64, archID string) float64 {
+	if m == nil {
+		return 0
+	}
+	if v, ok := m[archID]; ok {
+		return v
+	}
+	for _, alias := range ArchetypeAliases(archID) {
+		if v, ok := m[alias]; ok {
+			return v
+		}
+	}
+	return 0
+}
+
+func anyToFloat(v interface{}) float64 {
+	if v == nil {
+		return 0
+	}
+	switch val := v.(type) {
+	case float64:
+		return val
+	case float32:
+		return float64(val)
+	case int:
+		return float64(val)
+	case int64:
+		return float64(val)
+	case string:
+		f, _ := strconv.ParseFloat(strings.TrimSpace(val), 64)
+		return f
+	}
+	return 0
+}

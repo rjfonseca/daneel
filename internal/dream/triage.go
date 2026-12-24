@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/safefile"
 	"github.com/rjfonseca/daneel/internal/vault"
 )
@@ -73,7 +74,7 @@ func TriageInboxItems(vaultRoot string, learnings *AgentLearnings) []InboxTriage
 		lineCount := len(lines)
 
 		score := 50
-		suggestedCategory := "notes/engenharia"
+		suggestedCategory := "notes/engineering"
 
 		// Apply learned keyword heuristics
 		lower := strings.ToLower(content)
@@ -194,21 +195,22 @@ func DiscoverEmergingConcepts(vaultRoot string, targetDate string) []EmergingCon
 	}
 
 	lines := strings.Split(string(data), "\n")
-	inConhecimento := false
+	inKnowledge := false
 	seen := make(map[string]bool)
 
 	for _, l := range lines {
 		trimmed := strings.TrimSpace(l)
 		if strings.HasPrefix(trimmed, "##") {
-			if strings.Contains(strings.ToLower(trimmed), "conhecimento") {
-				inConhecimento = true
+			lowerHeading := strings.ToLower(trimmed)
+			if strings.Contains(lowerHeading, "knowledge") || strings.Contains(lowerHeading, "discoveries") || strings.Contains(lowerHeading, "conhecimento") {
+				inKnowledge = true
 				continue
 			} else { //nolint:revive
-				inConhecimento = false
+				inKnowledge = false
 			}
 		}
 
-		if !inConhecimento || (!strings.HasPrefix(trimmed, "-") && !strings.HasPrefix(trimmed, "*")) {
+		if !inKnowledge || (!strings.HasPrefix(trimmed, "-") && !strings.HasPrefix(trimmed, "*")) {
 			continue
 		}
 
@@ -326,7 +328,8 @@ func SyncMOCs(vaultRoot string, autoFix bool) ([]string, error) {
 					catTitle = string(runes)
 				}
 				var sb strings.Builder
-				fmt.Fprintf(&sb, "---\ntype: moc\ntags:\n  - notes/moc\n---\n# 🗺️ MOC: %s\n\n> **Master Index:** [Master MOC](../moc-indice-geral.md)\n\n## 📚 Indexed Notes\n", catTitle)
+				masterMOCBase := filepath.Base(config.MasterMOCPath(vaultRoot))
+				fmt.Fprintf(&sb, "---\ntype: moc\ntags:\n  - notes/moc\n---\n# 🗺️ MOC: %s\n\n> **Master Index:** [Master MOC](../%s)\n\n## 📚 Indexed Notes\n", catTitle, masterMOCBase)
 
 				for _, f := range noteFiles {
 					noteData, err := os.ReadFile(filepath.Join(catDir, f.Name())) //nolint:gosec // intentional
@@ -452,7 +455,7 @@ func AuditGraphDensity(vaultRoot string) ([]DenseCategory, error) {
 			dense = append(dense, DenseCategory{
 				Category:   cat.Name(),
 				Count:      count,
-				Suggestion: fmt.Sprintf("A categoria `notes/%s/` possui %d notas. Considere criar sub-MOCs ou tópicos temáticos específicos.", cat.Name(), count),
+				Suggestion: fmt.Sprintf("Category `notes/%s/` has %d notes. Consider creating sub-MOCs or more specific thematic topics.", cat.Name(), count),
 			})
 		}
 	}

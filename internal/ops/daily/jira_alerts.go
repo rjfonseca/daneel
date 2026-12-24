@@ -52,9 +52,9 @@ func BusinessDaysBetween(from, to time.Time) int {
 	return days
 }
 
-// ScanActiveJiraAlerts deterministically inspects tickets listed under "## 🚀 Meus Tickets Ativos"
-// in moc-tickets-ativos.md and emits alerts for Flagged tickets (highest priority)
-// and tickets stuck in "In Review" beyond the configured business-day threshold (default: 2).
+// ScanActiveJiraAlerts deterministically inspects tickets listed under "## 🚀 My Active Tickets"
+// (or legacy "## 🚀 Meus Tickets Ativos") in the active tickets MOC and emits alerts for Flagged
+// tickets (highest priority) and tickets stuck in "In Review" beyond the configured business-day threshold (default: 2).
 func ScanActiveJiraAlerts(vaultRoot string, cfg *config.Config, now time.Time) []JiraTicketAlert {
 	if vaultRoot == "" {
 		return nil
@@ -71,8 +71,8 @@ func ScanActiveJiraAlerts(vaultRoot string, cfg *config.Config, now time.Time) [
 		}
 	}
 
-	mocPath := filepath.Join(vaultRoot, "notes", "processos", "moc-tickets-ativos.md") //nolint:misspell // canonical vault path
-	mocBytes, err := os.ReadFile(mocPath)                                              //nolint:gosec // intentional vault path
+	mocPath := filepath.Join(vaultRoot, filepath.FromSlash(config.ActiveTicketsMOCPath(vaultRoot)))
+	mocBytes, err := os.ReadFile(mocPath) //nolint:gosec // intentional vault path
 	if err != nil {
 		return nil
 	}
@@ -89,7 +89,7 @@ func ScanActiveJiraAlerts(vaultRoot string, cfg *config.Config, now time.Time) [
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "## ") {
 			lower := strings.ToLower(trimmed)
-			inActiveSection = strings.Contains(lower, "meus tickets ativos")
+			inActiveSection = strings.Contains(lower, "my active tickets") || strings.Contains(lower, "meus tickets ativos")
 			continue
 		}
 		if !inActiveSection {

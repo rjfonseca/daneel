@@ -8,9 +8,9 @@ import {
 } from '../src/lib/canvasMath';
 
 
-describe('Bug 2: Texto fora da caixa no zoom máximo', () => {
+describe('Bug 2: Text overflow outside callout box at max zoom', () => {
   it('calculateLabelBounds should correctly encapsulate text of varying lengths', () => {
-    const text = "Aglomerado Arquitetura";
+    const text = "Architecture Cluster";
     const size = 10;
     const ctx = { measureText: () => ({ width: 100 }) };
     

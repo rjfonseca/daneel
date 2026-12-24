@@ -151,7 +151,7 @@ func init() {
 	handoffRecordCmd.Flags().StringArrayVar(&handoffInbox, "inbox", nil, "Inbox item requiring human decision (repeatable; preserves commas)")
 	handoffRecordCmd.Flags().StringArrayVar(&handoffAlerts, "alert", nil, "Active alert to surface (repeatable; preserves commas)")
 	handoffRecordCmd.Flags().StringArrayVar(&handoffResolvedAlerts, "resolved-alert", nil, "Previously active alert resolved in this session (repeatable; preserves commas)")
-	handoffRecordCmd.Flags().BoolVar(&handoffAppendEvo, "append-evolution", false, "Also append a chronological entry to meta/guias/agente-evolucao.md")
+	handoffRecordCmd.Flags().BoolVar(&handoffAppendEvo, "append-evolution", false, "Also append a chronological entry to meta/guides/agent-evolution.md (or legacy evolution log)")
 
 	handoffCmd.AddCommand(handoffSummaryCmd)
 	handoffCmd.AddCommand(handoffRecordCmd)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/safefile"
 )
 
@@ -486,9 +487,9 @@ func BuildDreamHandoffEvent(date string, report *FullDreamReport) HandoffEvent {
 	return ev
 }
 
-// AppendCognitiveEvolutionLog appends a chronological cognitive closure or action entry to meta/guias/agente-evolucao.md.
+// AppendCognitiveEvolutionLog appends a chronological cognitive closure or action entry to the resolved evolution log path.
 func AppendCognitiveEvolutionLog(vaultRoot string, ev HandoffEvent) error {
-	logPath := filepath.Join(vaultRoot, "meta", "guias", "agente-evolucao.md")
+	logPath := filepath.Join(vaultRoot, filepath.FromSlash(config.EvolutionLogPath(vaultRoot)))
 	if err := os.MkdirAll(filepath.Dir(logPath), 0750); err != nil {
 		return fmt.Errorf("create evolution log dir: %w", err)
 	}

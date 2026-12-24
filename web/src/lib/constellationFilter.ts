@@ -1,8 +1,8 @@
 /**
  * @file constellationFilter.ts
- * Módulo para cálculo de isolamento de constelação (k-hop neighborhood).
- * Ao focar em uma nota central, isola a vizinhança estelar a 1 ou 2 saltos,
- * atenuando todo o ruído de fundo da galáxia.
+ * Computes constellation isolation (k-hop neighborhood).
+ * When focusing a central note, isolates the stellar neighborhood within 1–2 hops
+ * while dimming background galaxy noise.
  */
 
 import type Graph from 'graphology';
@@ -18,8 +18,8 @@ export interface ConstellationResult {
 }
 
 /**
- * Calcula a constelação ao redor de uma estrela alvo até `maxHops` saltos.
- * Nós fora da constelação recebem opacidade quase nula (0.04) para fade-out cósmico.
+ * Computes the constellation around a target star up to `maxHops` hops.
+ * Nodes outside the constellation receive near-zero opacity for cosmic fade-out.
  */
 export function computeConstellation(
   graph: Graph,
@@ -34,7 +34,7 @@ export function computeConstellation(
   const visibleEdges = new Set<string>();
   const hopDistances = new Map<string, number>();
 
-  // BFS para extrair nós até maxHops
+  // BFS to collect nodes up to maxHops
   const queue: Array<{ id: string; hop: number }> = [{ id: targetNodeId, hop: 0 }];
   visibleNodes.add(targetNodeId);
   hopDistances.set(targetNodeId, 0);
@@ -46,7 +46,7 @@ export function computeConstellation(
     }
 
     graph.forEachNeighbor(current.id, (neighbor: string) => {
-      // Ignora nós fictícios de nebulosa (__CAT_) para a constelação conceitual
+      // Skip synthetic nebula anchor nodes (__CAT_) for conceptual constellations
       if (neighbor.startsWith('__CAT_')) return;
 
       if (!visibleNodes.has(neighbor)) {
@@ -57,7 +57,7 @@ export function computeConstellation(
     });
   }
 
-  // Identifica arestas que conectam nós da constelação
+  // Collect edges connecting nodes inside the constellation
   visibleNodes.forEach((nodeId) => {
     graph.forEachEdge(nodeId, (edge: string, _attributes: Record<string, unknown>, source: string, target: string) => {
       if (visibleNodes.has(source) && visibleNodes.has(target)) {
@@ -78,7 +78,7 @@ export function computeConstellation(
       const hop = hopDistances.get(nodeId);
       if (hop === 1) return 0.95;
       if (hop === 2) return 0.70;
-      return 0.03; // Fade out estelar profundo para nós não pertencentes à constelação
+      return 0.03; // Deep fade-out for nodes outside the constellation
     },
   };
 }

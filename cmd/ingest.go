@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/daemon"
 	"github.com/rjfonseca/daneel/internal/ingest"
 	"github.com/rjfonseca/daneel/internal/ops/meetings"
@@ -167,7 +168,7 @@ var ingestCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("\n%s %d meeting(s) processed and archived in sources/reunioes/:\n\n", passStyle.Render("✅ Success!"), rep.TotalProcessed)
+		fmt.Printf("\n%s %d meeting(s) processed and archived in %s/:\n\n", passStyle.Render("✅ Success!"), rep.TotalProcessed, config.MeetingsDir(cfg.VaultPath))
 		for i, m := range rep.Meetings {
 			fmt.Printf("%2d. 📄 %s\n    📁 Destination: %s\n    👥 Participants: %d | 🎯 Action items: %d\n",
 				i+1,

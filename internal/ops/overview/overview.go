@@ -270,7 +270,7 @@ func BuildPeopleDirectory(ctx context.Context, vaultDir string, engine *search.E
 		if err == nil && len(results) > 0 {
 			for _, p := range results {
 				base := filepath.Base(p.RelPath)
-				if strings.EqualFold(base, "moc-pessoas.md") || strings.Contains(p.RelPath, "/candidatos/") {
+				if config.IsPeopleMOC(base) || strings.Contains(p.RelPath, "/candidates/") || strings.Contains(p.RelPath, "/candidatos/") {
 					continue
 				}
 				slug := strings.TrimSuffix(base, ".md")
@@ -289,10 +289,8 @@ func BuildPeopleDirectory(ctx context.Context, vaultDir string, engine *search.E
 		}
 	}
 
-	peopleDir := filepath.Join(vaultDir, "notes", "pessoas")
-	if _, err := os.Stat(peopleDir); os.IsNotExist(err) {
-		peopleDir = filepath.Join(vaultDir, "meta", "pessoas")
-	}
+	peopleRel := config.PeopleDir(vaultDir)
+	peopleDir := filepath.Join(vaultDir, filepath.FromSlash(peopleRel))
 
 	entries, err := os.ReadDir(peopleDir)
 	if err != nil {
@@ -303,7 +301,7 @@ func BuildPeopleDirectory(ctx context.Context, vaultDir string, engine *search.E
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || entry.Name() == "moc-pessoas.md" {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || config.IsPeopleMOC(entry.Name()) {
 			continue
 		}
 		absPath := filepath.Join(peopleDir, entry.Name())
@@ -311,7 +309,7 @@ func BuildPeopleDirectory(ctx context.Context, vaultDir string, engine *search.E
 		name := slug
 		role := ""
 		squad := ""
-		relPath := filepath.Join("notes", "pessoas", entry.Name())
+		relPath := filepath.ToSlash(filepath.Join(peopleRel, entry.Name()))
 
 		if note, parseErr := vault.ParseNote(absPath, vaultDir); parseErr == nil && note != nil {
 			if strings.TrimSpace(note.Title) != "" {
