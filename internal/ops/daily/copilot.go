@@ -170,7 +170,7 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 	// Inbox items (actual filesystem + any pending notes logged by cognitive actions)
 	var inboxItems []string
 	inboxSeen := map[string]bool{}
-	inboxDir := filepath.Join(vaultRoot, "inbox")
+	inboxDir := filepath.Join(vaultRoot, filepath.FromSlash(config.InboxDir(vaultRoot)))
 	if entries, err := os.ReadDir(inboxDir); err == nil {
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
@@ -226,8 +226,9 @@ func RunMorningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 	// 2. Build Handoff Block
 	handoffBlock := buildHandoffBlock(ownerName, agg.WindowStart, agg.WindowEnd, autonomousActions, inboxItems, alerts, suggestions)
 
-	relPath := filepath.ToSlash(filepath.Join("daily", dateStr+".md"))
-	absDailyPath := filepath.Join(vaultRoot, "daily", dateStr+".md")
+	dailyRel := config.DailyDir(vaultRoot)
+	relPath := filepath.ToSlash(filepath.Join(dailyRel, dateStr+".md"))
+	absDailyPath := filepath.Join(vaultRoot, filepath.FromSlash(dailyRel), dateStr+".md")
 
 	rep := &MorningReport{
 		Date:              dateStr,
@@ -297,8 +298,9 @@ func RunEveningWithOptions(vaultRoot string, dateStr string, cfg *config.Config,
 		dateStr = now.Format("2006-01-02")
 	}
 
-	relPath := filepath.ToSlash(filepath.Join("daily", dateStr+".md"))
-	absDailyPath := filepath.Join(vaultRoot, "daily", dateStr+".md")
+	dailyRel := config.DailyDir(vaultRoot)
+	relPath := filepath.ToSlash(filepath.Join(dailyRel, dateStr+".md"))
+	absDailyPath := filepath.Join(vaultRoot, filepath.FromSlash(dailyRel), dateStr+".md")
 
 	data, err := os.ReadFile(absDailyPath) //nolint:gosec // intentional
 	if err != nil {

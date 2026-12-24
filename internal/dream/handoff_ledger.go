@@ -210,7 +210,7 @@ func ResolveLastMorningHandoff(vaultRoot, refDate string, now time.Time) time.Ti
 		}
 	}
 
-	dailyDir := filepath.Join(vaultRoot, "daily")
+	dailyDir := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)))
 	if entries, err := os.ReadDir(dailyDir); err == nil {
 		var names []string
 		for _, e := range entries {

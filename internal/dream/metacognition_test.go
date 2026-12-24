@@ -409,3 +409,53 @@ func TestSyncMOCs_IdempotentWithBracketedTitles(t *testing.T) {
 		t.Errorf("expected sanitized link title without nested brackets, got:\n%s", moc)
 	}
 }
+
+func TestSyncPeopleInteractionsFromDaily_EnglishAndLegacy(t *testing.T) {
+	t.Run("canonical English vault", func(t *testing.T) {
+		vault := t.TempDir()
+		peopleDir := filepath.Join(vault, "notes", "people")
+		dailyDir := filepath.Join(vault, "daily")
+		_ = os.MkdirAll(peopleDir, 0750)
+		_ = os.MkdirAll(dailyDir, 0750)
+
+		personPath := filepath.Join(peopleDir, "ada-lovelace.md")
+		_ = os.WriteFile(personPath, []byte("# Ada Lovelace\n\n## 🤝 Recent Interaction History\n"), 0600)
+		_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-24.md"), []byte("# Daily\n- Aligned with [Ada Lovelace](../notes/people/ada-lovelace.md) on API roadmap.\n"), 0600)
+
+		synced, err := SyncPeopleInteractionsFromDaily(vault, "2026-12-24")
+		if err != nil {
+			t.Fatalf("SyncPeopleInteractionsFromDaily failed: %v", err)
+		}
+		if len(synced) != 1 {
+			t.Fatalf("expected 1 synced person, got %v", synced)
+		}
+		updated, _ := os.ReadFile(personPath)
+		if !strings.Contains(string(updated), "[Daily Log](../../daily/2026-12-24.md)") {
+			t.Errorf("expected English Daily Log link, got:\n%s", string(updated))
+		}
+	})
+
+	t.Run("legacy Portuguese vault", func(t *testing.T) {
+		vault := t.TempDir()
+		peopleDir := filepath.Join(vault, "notes", "pessoas")
+		dailyDir := filepath.Join(vault, "daily")
+		_ = os.MkdirAll(peopleDir, 0750)
+		_ = os.MkdirAll(dailyDir, 0750)
+
+		personPath := filepath.Join(peopleDir, "alan-turing.md")
+		_ = os.WriteFile(personPath, []byte("# Alan Turing\n\n## 🤝 Histórico de Interações\n"), 0600)
+		_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-24.md"), []byte("# Daily\n- Discussed design with [Alan Turing](../notes/pessoas/alan-turing.md).\n"), 0600)
+
+		synced, err := SyncPeopleInteractionsFromDaily(vault, "2026-12-24")
+		if err != nil {
+			t.Fatalf("SyncPeopleInteractionsFromDaily failed: %v", err)
+		}
+		if len(synced) != 1 {
+			t.Fatalf("expected 1 synced person, got %v", synced)
+		}
+		updated, _ := os.ReadFile(personPath)
+		if !strings.Contains(string(updated), "[Daily Log](../../daily/2026-12-24.md)") {
+			t.Errorf("expected Daily Log entry synced under legacy heading, got:\n%s", string(updated))
+		}
+	})
+}

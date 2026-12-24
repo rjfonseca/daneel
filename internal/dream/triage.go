@@ -46,7 +46,7 @@ type DenseCategory struct {
 
 // TriageInboxItems scans inbox/ and assigns promotion scores.
 func TriageInboxItems(vaultRoot string, learnings *AgentLearnings) []InboxTriageItem {
-	inboxDir := filepath.Join(vaultRoot, "inbox")
+	inboxDir := filepath.Join(vaultRoot, filepath.FromSlash(config.InboxDir(vaultRoot)))
 	var triaged []InboxTriageItem
 
 	if _, err := os.Stat(inboxDir); os.IsNotExist(err) {
@@ -186,7 +186,7 @@ func sanitizeMOCTitle(title string) string {
 
 // DiscoverEmergingConcepts parses daily notes for concise, deduplicated latent concepts.
 func DiscoverEmergingConcepts(vaultRoot string, targetDate string) []EmergingConcept {
-	dailyFile := filepath.Join(vaultRoot, "daily", targetDate+".md")
+	dailyFile := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)), targetDate+".md")
 	var concepts []EmergingConcept
 
 	data, err := os.ReadFile(dailyFile) //nolint:gosec // intentional

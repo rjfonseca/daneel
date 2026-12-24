@@ -17,19 +17,22 @@ type vaultPathsFile struct {
 	Vault     struct {
 		Paths VaultPathsConfig `yaml:"paths"`
 	} `yaml:"vault"`
+	Tui struct {
+		BridgeAddr string `yaml:"bridge_addr"`
+	} `yaml:"tui"`
 }
 
-func loadVaultPaths(vaultRoot string) VaultPathsConfig {
+func loadVaultFile(vaultRoot string) vaultPathsFile {
 	if vaultRoot == "" {
-		return VaultPathsConfig{}
+		return vaultPathsFile{}
 	}
 	localCfg := filepath.Join(vaultRoot, ".daneel.yaml")
 	if data, err := os.ReadFile(localCfg); err == nil { //nolint:gosec // intentional vault config path
 		var parsed vaultPathsFile
 		if err := yaml.Unmarshal(data, &parsed); err == nil {
-			return parsed.Vault.Paths
+			return parsed
 		}
-		return VaultPathsConfig{}
+		return vaultPathsFile{}
 	}
 
 	globalCfg := GlobalConfigFile()
@@ -37,11 +40,38 @@ func loadVaultPaths(vaultRoot string) VaultPathsConfig {
 		var parsed vaultPathsFile
 		if err := yaml.Unmarshal(data, &parsed); err == nil && parsed.VaultPath != "" {
 			if filepath.Clean(expandHome(parsed.VaultPath)) == filepath.Clean(vaultRoot) {
-				return parsed.Vault.Paths
+				return parsed
 			}
 		}
 	}
-	return VaultPathsConfig{}
+	return vaultPathsFile{}
+}
+
+func loadVaultPaths(vaultRoot string) VaultPathsConfig {
+	return loadVaultFile(vaultRoot).Vault.Paths
+}
+
+// ResolveTuiBridgeAddr returns the resolved TUI bridge address for vaultRoot
+// (DANEEL_TUI_BRIDGE_ADDR -> tui.bridge_addr -> DefaultTuiBridgeAddr).
+func ResolveTuiBridgeAddr(vaultRoot string) string {
+	if env := strings.TrimSpace(os.Getenv("DANEEL_TUI_BRIDGE_ADDR")); env != "" {
+		return env
+	}
+	if addr := strings.TrimSpace(loadVaultFile(vaultRoot).Tui.BridgeAddr); addr != "" {
+		return addr
+	}
+	if vaultRoot == "" {
+		globalCfg := GlobalConfigFile()
+		if data, err := os.ReadFile(globalCfg); err == nil { //nolint:gosec // intentional global config path
+			var parsed vaultPathsFile
+			if err := yaml.Unmarshal(data, &parsed); err == nil {
+				if addr := strings.TrimSpace(parsed.Tui.BridgeAddr); addr != "" {
+					return addr
+				}
+			}
+		}
+	}
+	return DefaultTuiBridgeAddr
 }
 
 // sanitizeVaultRelPath normalizes a user-configured vault-relative path and rejects
@@ -140,6 +170,62 @@ func resolveMOCWithParentOverride(vaultRoot, explicitOverride, parentOverride, d
 		return legacy
 	}
 	return canonical
+}
+
+// DailyDir returns the resolved relative path for daily log notes.
+func DailyDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Daily); o != "" {
+		return o
+	}
+	return "daily"
+}
+
+// InboxDir returns the resolved relative path for inbox drafts.
+func InboxDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Inbox); o != "" {
+		return o
+	}
+	return "inbox"
+}
+
+// SessionsDir returns the resolved relative path for compiled agent session notes.
+func SessionsDir(vaultRoot string) string {
+	vp := loadVaultPaths(vaultRoot)
+	if o := sanitizeVaultRelPath(vp.Sessions); o != "" {
+		return o
+	}
+	if p := sanitizeVaultRelPath(vp.Inbox); p != "" {
+		return path.Join(p, "sessions")
+	}
+	return "inbox/sessions"
+}
+
+// SourcesDir returns the resolved relative path for harvested external source notes.
+func SourcesDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Sources); o != "" {
+		return o
+	}
+	return "sources"
+}
+
+// SkillsDir returns the resolved relative path for agent skills.
+func SkillsDir(vaultRoot string) string {
+	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Skills); o != "" {
+		return o
+	}
+	return ".agents/skills"
+}
+
+// SkillProposalsDir returns the resolved relative path for mined skill proposals.
+func SkillProposalsDir(vaultRoot string) string {
+	vp := loadVaultPaths(vaultRoot)
+	if o := sanitizeVaultRelPath(vp.SkillProposals); o != "" {
+		return o
+	}
+	if p := sanitizeVaultRelPath(vp.Skills); p != "" {
+		return path.Join(p, "proposals")
+	}
+	return ResolveExistingOrCanonical(vaultRoot, ".agents/skills/proposals", ".agents/skills/propostas")
 }
 
 // PeopleDir returns the resolved relative path for people profiles.
@@ -315,16 +401,24 @@ func WeeklySummaryPath(vaultRoot string, year int) string {
 
 // MeetingsDir returns the resolved relative path for archived meeting notes.
 func MeetingsDir(vaultRoot string) string {
-	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Meetings); o != "" {
+	vp := loadVaultPaths(vaultRoot)
+	if o := sanitizeVaultRelPath(vp.Meetings); o != "" {
 		return o
+	}
+	if s := sanitizeVaultRelPath(vp.Sources); s != "" {
+		return path.Join(s, "meetings")
 	}
 	return ResolveExistingOrCanonical(vaultRoot, "sources/meetings", "sources/reunioes")
 }
 
 // AllMeetingsDirs returns all existing absolute meetings directories in priority order.
 func AllMeetingsDirs(vaultRoot string) []string {
-	if o := sanitizeVaultRelPath(loadVaultPaths(vaultRoot).Meetings); o != "" {
+	vp := loadVaultPaths(vaultRoot)
+	if o := sanitizeVaultRelPath(vp.Meetings); o != "" {
 		return ResolveExistingDirs(vaultRoot, o, "sources/meetings", "sources/reunioes")
+	}
+	if s := sanitizeVaultRelPath(vp.Sources); s != "" {
+		return ResolveExistingDirs(vaultRoot, path.Join(s, "meetings"), "sources/meetings", "sources/reunioes")
 	}
 	return ResolveExistingDirs(vaultRoot, "sources/meetings", "sources/reunioes")
 }

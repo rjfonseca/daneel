@@ -74,7 +74,7 @@ func (c *Compiler) CollectTelemetry(year int, semester int) (*Telemetry, error) 
 		activities[arch.ID] = []string{}
 	}
 
-	dailyDir := filepath.Join(c.vaultRoot, "daily")
+	dailyDir := filepath.Join(c.vaultRoot, filepath.FromSlash(config.DailyDir(c.vaultRoot)))
 	if _, err := os.Stat(dailyDir); os.IsNotExist(err) {
 		return &Telemetry{
 			Hours:           hours,

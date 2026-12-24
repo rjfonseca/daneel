@@ -35,7 +35,7 @@ func GetDailyLog(vaultRoot string, dateStr string) (*DailyLog, error) {
 		dateStr = time.Now().Format("2006-01-02")
 	}
 
-	dailyPath := filepath.Join(vaultRoot, "daily", dateStr+".md")
+	dailyPath := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)), dateStr+".md")
 	data, err := os.ReadFile(dailyPath) //nolint:gosec // intentional
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func GetDailyLog(vaultRoot string, dateStr string) (*DailyLog, error) {
 
 // ListDailyLogs returns the most recent daily logs.
 func ListDailyLogs(vaultRoot string, limit int) ([]DailyLog, error) {
-	dailyDir := filepath.Join(vaultRoot, "daily")
+	dailyDir := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)))
 	if _, err := os.Stat(dailyDir); os.IsNotExist(err) {
 		return nil, nil
 	}

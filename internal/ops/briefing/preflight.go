@@ -290,7 +290,7 @@ func (s *PreflightService) findPendingTasks(name string, slug string, squad stri
 
 func (s *PreflightService) scanRecentDailyMentions(name string, slug string, days int) []string {
 	var mentions []string
-	dailyDir := filepath.Join(s.vaultRoot, "daily")
+	dailyDir := filepath.Join(s.vaultRoot, filepath.FromSlash(config.DailyDir(s.vaultRoot)))
 	if _, err := os.Stat(dailyDir); os.IsNotExist(err) {
 		return mentions
 	}

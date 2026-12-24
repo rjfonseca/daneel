@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
@@ -163,7 +164,7 @@ master MOCs, and semantic .daneel.yaml configuration.`,
 			sb.WriteString("## 🏢 Leadership, Network & Career\n\n")
 			sb.WriteString("- [MOC: Career](career/moc-career.md)\n")
 			sb.WriteString("- [MOC: People](people/moc-people.md)\n")
-			sb.WriteString("- [Weekly Summary & Active Backlog](career/weekly-summary-2026.md)\n")
+			fmt.Fprintf(&sb, "- [Weekly Summary & Active Backlog](career/weekly-summary-%d.md)\n", time.Now().Year())
 
 			_ = os.WriteFile(mocPath, []byte(sb.String()), 0600)
 		}

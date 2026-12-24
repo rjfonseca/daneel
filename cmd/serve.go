@@ -238,14 +238,15 @@ func (s *GraphServer) GetGalaxy(
 		nodes = []*graphv1.Node{}
 	}
 
-	// Auto-discovery and auto-indexing for daily/ notes on disk
-	dailyDir := filepath.Join(vaultDir, "daily")
+	// Auto-discovery and auto-indexing for daily notes on disk
+	dailyRel := config.DailyDir(vaultDir)
+	dailyDir := filepath.Join(vaultDir, filepath.FromSlash(dailyRel))
 	if entries, err := os.ReadDir(dailyDir); err == nil {
 		for _, entry := range entries {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 				continue
 			}
-			relPath := filepath.ToSlash(filepath.Join("daily", entry.Name()))
+			relPath := filepath.ToSlash(filepath.Join(dailyRel, entry.Name()))
 			if indexedPaths[relPath] {
 				continue
 			}
@@ -921,8 +922,8 @@ func (s *GraphServer) isAISkill(routine string) bool {
 		return true
 	}
 
-	// Check if directory exists in .agents/skills
-	skillsDir := filepath.Join(s.vaultDir, ".agents", "skills", norm)
+	// Check if directory exists in the resolved skills directory
+	skillsDir := filepath.Join(s.vaultDir, filepath.FromSlash(config.SkillsDir(s.vaultDir)), norm)
 	if fi, err := os.Stat(skillsDir); err == nil && fi.IsDir() {
 		return true
 	}
@@ -1086,7 +1087,7 @@ func (s *GraphServer) buildSkillPrompt(skillName string, params map[string]strin
 	norm := strings.ToLower(skillName)
 
 	// Check if SKILL.md exists
-	skillMdPath := filepath.Join(s.vaultDir, ".agents", "skills", skillName, "SKILL.md")
+	skillMdPath := filepath.Join(s.vaultDir, filepath.FromSlash(config.SkillsDir(s.vaultDir)), skillName, "SKILL.md")
 	var skillProtocol string
 	if data, err := os.ReadFile(skillMdPath); err == nil {
 		skillProtocol = string(data)
@@ -1276,8 +1277,8 @@ func (s *GraphServer) GetRoutinesOverview(
 		})
 	}
 
-	// Discover AI skills in .agents/skills
-	skillsDir := filepath.Join(s.vaultDir, ".agents", "skills")
+	// Discover AI skills in the resolved skills directory
+	skillsDir := filepath.Join(s.vaultDir, filepath.FromSlash(config.SkillsDir(s.vaultDir)))
 	entries, err := os.ReadDir(skillsDir)
 	if err == nil {
 		for _, e := range entries {

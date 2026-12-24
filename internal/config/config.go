@@ -35,6 +35,12 @@ type CategoryConfig struct {
 
 // VaultPathsConfig defines optional vault-relative overrides for standard folders and canonical notes.
 type VaultPathsConfig struct {
+	Daily            string `yaml:"daily,omitempty" json:"daily,omitempty"`
+	Inbox            string `yaml:"inbox,omitempty" json:"inbox,omitempty"`
+	Sessions         string `yaml:"sessions,omitempty" json:"sessions,omitempty"`
+	Sources          string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Skills           string `yaml:"skills,omitempty" json:"skills,omitempty"`
+	SkillProposals   string `yaml:"skill_proposals,omitempty" json:"skill_proposals,omitempty"`
 	People           string `yaml:"people,omitempty" json:"people,omitempty"`
 	Systems          string `yaml:"systems,omitempty" json:"systems,omitempty"`
 	SystemsMOC       string `yaml:"systems_moc,omitempty" json:"systems_moc,omitempty"`
@@ -406,9 +412,26 @@ type TuiTabsConfig struct {
 	Telemetry string `yaml:"telemetry,omitempty" json:"telemetry,omitempty"`
 }
 
+// DefaultTuiBridgeAddr is the default localhost bind address for the TUI MCP bridge.
+const DefaultTuiBridgeAddr = "127.0.0.1:43210"
+
 // TuiConfig defines the TUI customization.
 type TuiConfig struct {
-	Tabs TuiTabsConfig `yaml:"tabs,omitempty" json:"tabs,omitempty"`
+	BridgeAddr string        `yaml:"bridge_addr,omitempty" json:"bridge_addr,omitempty"`
+	Tabs       TuiTabsConfig `yaml:"tabs,omitempty" json:"tabs,omitempty"`
+}
+
+// GetTuiBridgeAddr returns the resolved TUI bridge address (env override -> config -> default).
+func (c *Config) GetTuiBridgeAddr() string {
+	if env := strings.TrimSpace(os.Getenv("DANEEL_TUI_BRIDGE_ADDR")); env != "" {
+		return env
+	}
+	if c != nil {
+		if addr := strings.TrimSpace(c.Tui.BridgeAddr); addr != "" {
+			return addr
+		}
+	}
+	return DefaultTuiBridgeAddr
 }
 
 // PinnedAnchorConfig defines an anchored note in the hotbar.

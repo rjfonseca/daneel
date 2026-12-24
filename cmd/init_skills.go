@@ -3,6 +3,8 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 const agentsMarkdown = `# 🤖 R. Daneel Olivaw - System Prompt & Rules
@@ -189,7 +191,7 @@ func scaffoldAgentsAndSkills(targetDir string) error {
 	}
 
 	// 2. Scaffold Skills Directory
-	skillsDir := filepath.Join(targetDir, ".agents", "skills")
+	skillsDir := filepath.Join(targetDir, filepath.FromSlash(config.SkillsDir(targetDir)))
 	meetingSkillDir := filepath.Join(skillsDir, "meeting-notes-processor")
 
 	if err := os.MkdirAll(meetingSkillDir, 0750); err != nil {

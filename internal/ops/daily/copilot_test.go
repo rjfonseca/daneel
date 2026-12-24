@@ -68,35 +68,35 @@ func TestRunMorning_ScaffoldsDailyAndIsIdempotent(t *testing.T) {
 		t.Fatalf("failed to write inbox image: %v", err)
 	}
 
-	// 3. Setup notes/carreira/sumario-semanal-atividades-impactos-2026.md
-	backlogDir := filepath.Join(tempVault, "notes", "carreira")
+	// 3. Setup notes/career/weekly-summary-2026.md
+	backlogDir := filepath.Join(tempVault, "notes", "career")
 	if err := os.MkdirAll(backlogDir, 0750); err != nil {
 		t.Fatalf("failed to create backlog dir: %v", err)
 	}
-	sumarioContent := `# Weekly Summary
-## Foco Atual & Backlog
+	summaryContent := `# Weekly Summary
+## Current Focus & Active Backlog
 ### 🔴 P0
 - [ ] Architecture RFC: Complete design doc
 - [x] Done P0 task
 ### 🟡 P1
 - [ ] Refactor telemetry module
 `
-	if err := os.WriteFile(filepath.Join(backlogDir, "sumario-semanal-atividades-impactos-2026.md"), []byte(sumarioContent), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(backlogDir, "weekly-summary-2026.md"), []byte(summaryContent), 0600); err != nil {
 		t.Fatalf("failed to write backlog file: %v", err)
 	}
 
-	// 4. Setup sources/reunioes/ with matching and non-matching date
-	reunioesDir := filepath.Join(tempVault, "sources", "reunioes")
-	if err := os.MkdirAll(reunioesDir, 0750); err != nil {
-		t.Fatalf("failed to create reunioes dir: %v", err)
+	// 4. Setup sources/meetings/ with matching and non-matching date
+	meetingsDir := filepath.Join(tempVault, "sources", "meetings")
+	if err := os.MkdirAll(meetingsDir, 0750); err != nil {
+		t.Fatalf("failed to create meetings dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(reunioesDir, "2026-11-04-architecture-sync.md"), []byte("# Architecture Sync"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(meetingsDir, "2026-11-04-architecture-sync.md"), []byte("# Architecture Sync"), 0600); err != nil {
 		t.Fatalf("failed to write meeting: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(reunioesDir, "2026-11-04-1on1-ada.md"), []byte("# 1:1 Ada"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(meetingsDir, "2026-11-04-1on1-ada.md"), []byte("# 1:1 Ada"), 0600); err != nil {
 		t.Fatalf("failed to write meeting: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(reunioesDir, "2026-11-03-past-meeting.md"), []byte("# Past Meeting"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(meetingsDir, "2026-11-03-past-meeting.md"), []byte("# Past Meeting"), 0600); err != nil {
 		t.Fatalf("failed to write meeting: %v", err)
 	}
 
@@ -193,7 +193,7 @@ func TestRunMorning_ScaffoldsDailyAndIsIdempotent(t *testing.T) {
 	if !strings.Contains(content, "- [ ] Refactor telemetry module") {
 		t.Errorf("content missing P1 backlog item in focus section")
 	}
-	if !strings.Contains(content, "[sources/reunioes/2026-11-04-1on1-ada.md](../sources/reunioes/2026-11-04-1on1-ada.md)") {
+	if !strings.Contains(content, "[sources/meetings/2026-11-04-1on1-ada.md](../sources/meetings/2026-11-04-1on1-ada.md)") {
 		t.Errorf("content missing relative link to ingested meeting 1on1")
 	}
 

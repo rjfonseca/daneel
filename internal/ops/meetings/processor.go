@@ -63,12 +63,12 @@ func NewProcessor(vaultRoot string) *Processor {
 
 	p := &Processor{
 		vaultRoot:         vaultRoot,
-		inboxDir:          filepath.Join(vaultRoot, "inbox"),
+		inboxDir:          filepath.Join(vaultRoot, filepath.FromSlash(config.InboxDir(vaultRoot))),
 		sourcesDir:        filepath.Join(vaultRoot, filepath.FromSlash(sourcesRel)),
 		sourcesRel:        sourcesRel,
 		peopleDir:         filepath.Join(vaultRoot, filepath.FromSlash(peopleRel)),
 		peopleRel:         peopleRel,
-		dailyDir:          filepath.Join(vaultRoot, "daily"),
+		dailyDir:          filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot))),
 		peopleLookup:      make(map[string]string),
 		peopleEmailLookup: make(map[string]string),
 		peopleNames:       make(map[string]string),

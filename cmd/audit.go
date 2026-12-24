@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/rjfonseca/daneel/internal/auditor"
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/dream"
 	"github.com/rjfonseca/daneel/internal/search"
 )
@@ -128,7 +129,7 @@ var auditSessionsCmd = &cobra.Command{
 			for i, s := range report.SkillProposals {
 				fmt.Printf(" %2d. %s %s (Frequency: %d)\n", i+1, badgeSkill, titleStyle.Render(s.Name), s.Frequency)
 				fmt.Printf("     %s %s\n", subStyle.Render("Pattern:"), infoStyle.Render(s.PromptPattern))
-				fmt.Printf("     %s %s\n", subStyle.Render("Target:"), passStyle.Render(fmt.Sprintf(".agents/skills/propostas/%s/SKILL.md", s.Name)))
+				fmt.Printf("     %s %s\n", subStyle.Render("Target:"), passStyle.Render(fmt.Sprintf("%s/%s/SKILL.md", config.SkillProposalsDir(cfg.VaultPath), s.Name)))
 				fmt.Println()
 			}
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/toon"
 )
 
@@ -26,9 +27,10 @@ var inboxCmd = &cobra.Command{
 	Aliases: []string{"triage"},
 	Short:   "Lists and inspects pending items in the inbox/ directory",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
-		inboxDir := filepath.Join(cfg.VaultPath, "inbox")
+		inboxRel := config.InboxDir(cfg.VaultPath)
+		inboxDir := filepath.Join(cfg.VaultPath, filepath.FromSlash(inboxRel))
 		if _, err := os.Stat(inboxDir); os.IsNotExist(err) {
-			fmt.Println("inbox/ directory not found.")
+			fmt.Printf("%s/ directory not found.\n", inboxRel)
 			return nil
 		}
 
@@ -43,7 +45,7 @@ var inboxCmd = &cobra.Command{
 			if err != nil {
 				continue
 			}
-			relPath := filepath.ToSlash(filepath.Join("inbox", e.Name()))
+			relPath := filepath.ToSlash(filepath.Join(inboxRel, e.Name()))
 			items = append(items, InboxItem{
 				Name:      e.Name(),
 				RelPath:   relPath,

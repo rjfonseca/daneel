@@ -140,7 +140,11 @@ func stripCountSuffix(s string) string {
 }
 
 func synthesisFileExists(vaultRoot, slug string) bool {
+	synthRel := config.SynthesesDir(vaultRoot)
+	inboxRel := config.InboxDir(vaultRoot)
 	candidates := []string{
+		filepath.Join(vaultRoot, filepath.FromSlash(synthRel), slug+".md"),
+		filepath.Join(vaultRoot, filepath.FromSlash(inboxRel), "synthesis-"+slug+".md"),
 		filepath.Join(vaultRoot, "notes", "syntheses", slug+".md"),
 		filepath.Join(vaultRoot, "inbox", "synthesis-"+slug+".md"),
 		filepath.Join(vaultRoot, "notes", "sinteses", slug+".md"),
@@ -166,6 +170,9 @@ func InduceKnowledgeSyntheses(vaultRoot string, report *FullDreamReport, autoFix
 	seenSlugs := make(map[string]bool)
 	synthDirRel := config.SynthesesDir(vaultRoot)
 	synthDirAbs := filepath.Join(vaultRoot, filepath.FromSlash(synthDirRel))
+	inboxDirRel := config.InboxDir(vaultRoot)
+	systemsDirRel := config.SystemsDir(vaultRoot)
+	dailyDirRel := config.DailyDir(vaultRoot)
 
 	// Strategy A: Connect emerging concept with active systems
 	for _, ec := range report.EmergingConcepts {
@@ -186,7 +193,7 @@ func InduceKnowledgeSyntheses(vaultRoot string, report *FullDreamReport, autoFix
 
 		// If the syntheses directory does not exist, place in inbox/ as a candidate.
 		if _, err := os.Stat(synthDirAbs); os.IsNotExist(err) {
-			relPath = filepath.ToSlash(filepath.Join("inbox", "synthesis-"+slug+".md"))
+			relPath = filepath.ToSlash(filepath.Join(inboxDirRel, "synthesis-"+slug+".md"))
 		}
 
 		content := fmt.Sprintf(`---
@@ -221,7 +228,7 @@ Active knowledge synthesis induced autonomously by the Daneel Dream Cycle from e
 			Title:         title,
 			Slug:          slug,
 			Category:      synthDirRel,
-			SourceDomains: []string{"daily", "notes/architecture"},
+			SourceDomains: []string{dailyDirRel, "notes/architecture"},
 			SourceNotes:   []string{cleanTitle},
 			DraftContent:  content,
 		}
@@ -266,7 +273,7 @@ Active knowledge synthesis induced autonomously by the Daneel Dream Cycle from e
 			relPath := filepath.ToSlash(filepath.Join(synthDirRel, slug+".md"))
 
 			if _, err := os.Stat(synthDirAbs); os.IsNotExist(err) {
-				relPath = filepath.ToSlash(filepath.Join("inbox", "synthesis-"+slug+".md"))
+				relPath = filepath.ToSlash(filepath.Join(inboxDirRel, "synthesis-"+slug+".md"))
 			}
 
 			content := fmt.Sprintf(`---
@@ -297,7 +304,7 @@ Analysis of coupling, contracts, and shared protocols between %s and %s.
 				Title:         title,
 				Slug:          slug,
 				Category:      synthDirRel,
-				SourceDomains: []string{"notes/systems", "notes/architecture"},
+				SourceDomains: []string{systemsDirRel, "notes/architecture"},
 				SourceNotes:   []string{cleanSys1, cleanSys2},
 				DraftContent:  content,
 			}

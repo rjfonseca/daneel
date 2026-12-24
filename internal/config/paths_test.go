@@ -291,3 +291,93 @@ func TestPathResolvers_GlobalConfigOnlyAppliesToMatchingVault(t *testing.T) {
 		t.Errorf("non-matching global vault leaked override: got %q, want notes/people", got)
 	}
 }
+
+func TestPathResolvers_RootDirsAndTuiBridge(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("DANEEL_TUI_BRIDGE_ADDR", "")
+
+	fresh := t.TempDir()
+	if got := DailyDir(fresh); got != "daily" {
+		t.Errorf("DailyDir = %q, want daily", got)
+	}
+	if got := InboxDir(fresh); got != "inbox" {
+		t.Errorf("InboxDir = %q, want inbox", got)
+	}
+	if got := SessionsDir(fresh); got != "inbox/sessions" {
+		t.Errorf("SessionsDir = %q, want inbox/sessions", got)
+	}
+	if got := SourcesDir(fresh); got != "sources" {
+		t.Errorf("SourcesDir = %q, want sources", got)
+	}
+	if got := SkillsDir(fresh); got != ".agents/skills" {
+		t.Errorf("SkillsDir = %q, want .agents/skills", got)
+	}
+	if got := SkillProposalsDir(fresh); got != ".agents/skills/proposals" {
+		t.Errorf("SkillProposalsDir = %q, want .agents/skills/proposals", got)
+	}
+	if got := ResolveTuiBridgeAddr(fresh); got != DefaultTuiBridgeAddr {
+		t.Errorf("ResolveTuiBridgeAddr = %q, want %q", got, DefaultTuiBridgeAddr)
+	}
+
+	// Legacy propostas fallback
+	legacy := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(legacy, ".agents", "skills", "propostas"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if got := SkillProposalsDir(legacy); got != ".agents/skills/propostas" {
+		t.Errorf("SkillProposalsDir legacy = %q, want .agents/skills/propostas", got)
+	}
+
+	// Explicit overrides & parent cascades
+	custom := t.TempDir()
+	cfgYAML := `vault:
+  paths:
+    daily: "journals"
+    inbox: "capture"
+    sources: "external"
+    skills: ".daneel/skills"
+tui:
+  bridge_addr: "127.0.0.1:45555"
+`
+	if err := os.WriteFile(filepath.Join(custom, ".daneel.yaml"), []byte(cfgYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DailyDir(custom); got != "journals" {
+		t.Errorf("DailyDir custom = %q, want journals", got)
+	}
+	if got := InboxDir(custom); got != "capture" {
+		t.Errorf("InboxDir custom = %q, want capture", got)
+	}
+	if got := SessionsDir(custom); got != "capture/sessions" {
+		t.Errorf("SessionsDir cascade = %q, want capture/sessions", got)
+	}
+	if got := SourcesDir(custom); got != "external" {
+		t.Errorf("SourcesDir custom = %q, want external", got)
+	}
+	if got := MeetingsDir(custom); got != "external/meetings" {
+		t.Errorf("MeetingsDir cascade = %q, want external/meetings", got)
+	}
+	if got := SkillsDir(custom); got != ".daneel/skills" {
+		t.Errorf("SkillsDir custom = %q, want .daneel/skills", got)
+	}
+	if got := SkillProposalsDir(custom); got != ".daneel/skills/proposals" {
+		t.Errorf("SkillProposalsDir cascade = %q, want .daneel/skills/proposals", got)
+	}
+	if got := ResolveTuiBridgeAddr(custom); got != "127.0.0.1:45555" {
+		t.Errorf("ResolveTuiBridgeAddr custom = %q, want 127.0.0.1:45555", got)
+	}
+
+	// Config method + env override precedence
+	cfg := &Config{Tui: TuiConfig{BridgeAddr: "127.0.0.1:46666"}}
+	if got := cfg.GetTuiBridgeAddr(); got != "127.0.0.1:46666" {
+		t.Errorf("GetTuiBridgeAddr = %q, want 127.0.0.1:46666", got)
+	}
+	t.Setenv("DANEEL_TUI_BRIDGE_ADDR", "127.0.0.1:47777")
+	if got := cfg.GetTuiBridgeAddr(); got != "127.0.0.1:47777" {
+		t.Errorf("GetTuiBridgeAddr env = %q, want 127.0.0.1:47777", got)
+	}
+	if got := ResolveTuiBridgeAddr(custom); got != "127.0.0.1:47777" {
+		t.Errorf("ResolveTuiBridgeAddr env = %q, want 127.0.0.1:47777", got)
+	}
+}

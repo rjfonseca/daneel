@@ -296,7 +296,7 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 	// 2. Layer 2: Strategic Radar & Staff Drift
 	startPhase2 := time.Now()
 	// Daily Telemetry
-	dailyFile := filepath.Join(e.vaultRoot, "daily", targetDate+".md")
+	dailyFile := filepath.Join(e.vaultRoot, filepath.FromSlash(config.DailyDir(e.vaultRoot)), targetDate+".md")
 	if data, err := os.ReadFile(dailyFile); err == nil { //nolint:gosec // intentional
 		fmRegex := regexp.MustCompile(`(?s)^---\s*\n(.*?)\n---\s*\n`)
 		if m := fmRegex.FindStringSubmatch(string(data)); len(m) > 1 {
@@ -554,7 +554,7 @@ func discoverJiraProjectKeys(vaultRoot string) map[string]bool {
 		}
 	}
 
-	jiraDir := filepath.Join(vaultRoot, "sources", "jira")
+	jiraDir := filepath.Join(vaultRoot, filepath.FromSlash(config.SourcesDir(vaultRoot)), "jira")
 	if entries, err := os.ReadDir(jiraDir); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {

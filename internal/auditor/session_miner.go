@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/dream"
 )
 
@@ -211,7 +212,7 @@ func (m *SessionMiner) ApplyReport(ctx context.Context, report *AuditReport) err
 		return fmt.Errorf("cannot apply learnings: vault root path not configured")
 	}
 
-	// 1. Record Learnings into meta/guias/aprendizados-agente.md and JSON cache
+	// 1. Record Learnings into the resolved learnings guide and JSON cache
 	for _, l := range report.Learnings {
 		select {
 		case <-ctx.Done():
@@ -231,8 +232,8 @@ func (m *SessionMiner) ApplyReport(ctx context.Context, report *AuditReport) err
 		}
 	}
 
-	// 2. Write proposed skills to .agents/skills/propostas/
-	proposalsDir := filepath.Join(m.opts.VaultRoot, ".agents", "skills", "propostas")
+	// 2. Write proposed skills to the resolved skill proposals directory
+	proposalsDir := filepath.Join(m.opts.VaultRoot, filepath.FromSlash(config.SkillProposalsDir(m.opts.VaultRoot)))
 	for _, skill := range report.SkillProposals {
 		select {
 		case <-ctx.Done():
