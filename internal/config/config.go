@@ -315,6 +315,55 @@ func DefaultEmbeddingsConfig() EmbeddingsConfig {
 	}
 }
 
+// applyEmbeddingsYAML overlays YAML embeddings settings onto base using pointer
+// fields for prefixes so explicit empty strings override defaults and switching
+// models without specifying prefixes clears stale prefixes from base.
+func applyEmbeddingsYAML(base EmbeddingsConfig, data []byte) EmbeddingsConfig {
+	var rawEmb struct {
+		Embeddings *struct {
+			Enabled     *bool    `yaml:"enabled"`
+			Provider    string   `yaml:"provider"`
+			Model       string   `yaml:"model"`
+			Int8        *bool    `yaml:"int8"`
+			QueryPrefix *string  `yaml:"query_prefix"`
+			DocPrefix   *string  `yaml:"doc_prefix"`
+			Scopes      []string `yaml:"scopes"`
+		} `yaml:"embeddings"`
+	}
+	if err := yaml.Unmarshal(data, &rawEmb); err != nil || rawEmb.Embeddings == nil {
+		return base
+	}
+	re := rawEmb.Embeddings
+	if re.Enabled != nil {
+		base.Enabled = *re.Enabled
+	}
+	if re.Provider != "" {
+		base.Provider = re.Provider
+	}
+	if re.Model != "" && re.Model != base.Model {
+		base.Model = re.Model
+		if re.QueryPrefix == nil {
+			base.QueryPrefix = ""
+		}
+		if re.DocPrefix == nil {
+			base.DocPrefix = ""
+		}
+	}
+	if re.Int8 != nil {
+		base.Int8 = *re.Int8
+	}
+	if re.QueryPrefix != nil {
+		base.QueryPrefix = *re.QueryPrefix
+	}
+	if re.DocPrefix != nil {
+		base.DocPrefix = *re.DocPrefix
+	}
+	if len(re.Scopes) > 0 {
+		base.Scopes = re.Scopes
+	}
+	return base
+}
+
 // EvaluationConfig defines rules for generating performance review dossiers.
 type EvaluationConfig struct {
 	DossierTitle        string   `yaml:"dossier_title,omitempty" json:"dossier_title,omitempty"`
@@ -1403,40 +1452,7 @@ func LoadConfig(customVaultPath string, customConfigPath string, forceGlobal boo
 				if fileCfg.MCP.DefaultFormat != "" {
 					cfg.MCP = fileCfg.MCP
 				}
-				var rawEmb struct {
-					Embeddings *struct {
-						Enabled     *bool    `yaml:"enabled"`
-						Provider    string   `yaml:"provider"`
-						Model       string   `yaml:"model"`
-						Int8        *bool    `yaml:"int8"`
-						QueryPrefix string   `yaml:"query_prefix"`
-						DocPrefix   string   `yaml:"doc_prefix"`
-						Scopes      []string `yaml:"scopes"`
-					} `yaml:"embeddings"`
-				}
-				if err := yaml.Unmarshal(data, &rawEmb); err == nil && rawEmb.Embeddings != nil {
-					if rawEmb.Embeddings.Enabled != nil {
-						cfg.Embeddings.Enabled = *rawEmb.Embeddings.Enabled
-					}
-					if rawEmb.Embeddings.Provider != "" {
-						cfg.Embeddings.Provider = rawEmb.Embeddings.Provider
-					}
-					if rawEmb.Embeddings.Model != "" {
-						cfg.Embeddings.Model = rawEmb.Embeddings.Model
-					}
-					if rawEmb.Embeddings.Int8 != nil {
-						cfg.Embeddings.Int8 = *rawEmb.Embeddings.Int8
-					}
-					if rawEmb.Embeddings.QueryPrefix != "" {
-						cfg.Embeddings.QueryPrefix = rawEmb.Embeddings.QueryPrefix
-					}
-					if rawEmb.Embeddings.DocPrefix != "" {
-						cfg.Embeddings.DocPrefix = rawEmb.Embeddings.DocPrefix
-					}
-					if len(rawEmb.Embeddings.Scopes) > 0 {
-						cfg.Embeddings.Scopes = rawEmb.Embeddings.Scopes
-					}
-				}
+				cfg.Embeddings = applyEmbeddingsYAML(cfg.Embeddings, data)
 				if len(fileCfg.LegacyAssistant.Profiles) > 0 || fileCfg.LegacyAssistant.Default != "" {
 					cfg.LegacyAssistant = fileCfg.LegacyAssistant
 				}

@@ -289,6 +289,7 @@ func initSchemaForDB(targetDB *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_chunks_rel_path ON chunks(rel_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_chunks_pending_embed ON chunks(model) WHERE embedding IS NULL;`,
 		`CREATE INDEX IF NOT EXISTS idx_chunks_scope_dim ON chunks(scope, dim) WHERE embedding IS NOT NULL;`,
+		`CREATE INDEX IF NOT EXISTS idx_chunks_model_scope_dim ON chunks(model, scope, dim) WHERE embedding IS NOT NULL;`,
 	}
 
 	for _, q := range queries {
@@ -1021,6 +1022,17 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 		updated += sUpd
 	}
 
+	if force {
+		if _, err := e.db.ExecContext(ctx, `INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); err != nil {
+			return indexed, updated, fmt.Errorf("failed to rebuild chunks_fts: %w", err)
+		}
+		if sourcesDB != nil {
+			if _, err := sourcesDB.ExecContext(ctx, `INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); err != nil {
+				return indexed, updated, fmt.Errorf("failed to rebuild sources chunks_fts: %w", err)
+			}
+		}
+	}
+
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	if err := e.setMetadata(ctx, e.db, metaKeyLastSync, nowStr); err != nil {
 		return 0, 0, fmt.Errorf("failed to persist last_sync_at: %w", err)
@@ -1031,6 +1043,27 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 
 	slog.Debug("vault indexing completed", "indexed", indexed, "updated", updated)
 	return indexed, updated, nil
+}
+
+// RebuildChunksFTS rebuilds the external-content chunks_fts index from chunks on
+// the primary database and (if open or present) the isolated sources database.
+func (e *Engine) RebuildChunksFTS(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, err := e.db.ExecContext(ctx, `INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); err != nil {
+		return fmt.Errorf("failed to rebuild primary chunks_fts: %w", err)
+	}
+	if e.sourcesDB != nil || e.sourcesDBExistsOnDisk() {
+		sdb, err := e.ensureSourcesDB()
+		if err != nil {
+			return err
+		}
+		if _, err := sdb.ExecContext(ctx, `INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); err != nil {
+			return fmt.Errorf("failed to rebuild sources chunks_fts: %w", err)
+		}
+	}
+	return nil
 }
 
 // IndexNote parses and upserts a single note into SQLite FTS5 in sub-millisecond time.

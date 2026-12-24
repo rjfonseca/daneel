@@ -15,6 +15,7 @@ import (
 // dbVectorCache holds an in-memory contiguous float32 matrix of chunk embeddings for a single SQLite DB.
 type dbVectorCache struct {
 	mu      sync.RWMutex
+	model   string
 	dim     int
 	rowCnt  int64
 	maxID   int64
@@ -39,13 +40,14 @@ func (e *Engine) EnableVectorCache() {
 	}
 }
 
-// WarmVectorCache preloads chunk embeddings for primary and (if present) sources DBs into RAM.
-func (e *Engine) WarmVectorCache(ctx context.Context, dim int) error {
+// WarmVectorCache preloads chunk embeddings for the given model and dimension in
+// primary and (if present) sources DBs into RAM.
+func (e *Engine) WarmVectorCache(ctx context.Context, model string, dim int) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	e.EnableVectorCache()
-	if err := e.vecCache.primary.ensureLoaded(ctx, e.db, dim); err != nil {
+	if err := e.vecCache.primary.ensureLoaded(ctx, e.db, model, dim); err != nil {
 		return err
 	}
 	if e.sourcesDB != nil || e.sourcesDBExistsOnDisk() {
@@ -53,29 +55,33 @@ func (e *Engine) WarmVectorCache(ctx context.Context, dim int) error {
 		if err != nil {
 			return err
 		}
-		if err := e.vecCache.sources.ensureLoaded(ctx, sdb, dim); err != nil {
+		if err := e.vecCache.sources.ensureLoaded(ctx, sdb, model, dim); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *dbVectorCache) ensureLoaded(ctx context.Context, db *sql.DB, dim int) error {
+func (c *dbVectorCache) ensureLoaded(ctx context.Context, db *sql.DB, model string, dim int) error {
 	if db == nil || dim <= 0 {
 		return nil
 	}
 
 	var cnt int64
 	var maxID sql.NullInt64
-	err := db.QueryRowContext(ctx,
-		`SELECT COUNT(*), MAX(id) FROM chunks WHERE embedding IS NOT NULL AND dim = ?`, dim,
-	).Scan(&cnt, &maxID)
+	countQuery := `SELECT COUNT(*), MAX(id) FROM chunks WHERE embedding IS NOT NULL AND dim = ?`
+	countArgs := []interface{}{dim}
+	if model != "" {
+		countQuery += ` AND model = ?`
+		countArgs = append(countArgs, model)
+	}
+	err := db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&cnt, &maxID)
 	if err != nil {
 		return err
 	}
 
 	c.mu.RLock()
-	upToDate := c.dim == dim && c.rowCnt == cnt && c.maxID == maxID.Int64 && len(c.ids) == int(cnt)
+	upToDate := c.model == model && c.dim == dim && c.rowCnt == cnt && c.maxID == maxID.Int64 && len(c.ids) == int(cnt)
 	c.mu.RUnlock()
 	if upToDate {
 		return nil
@@ -84,11 +90,12 @@ func (c *dbVectorCache) ensureLoaded(ctx context.Context, db *sql.DB, dim int) e
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// Re-check under write lock
-	if c.dim == dim && c.rowCnt == cnt && c.maxID == maxID.Int64 && len(c.ids) == int(cnt) {
+	if c.model == model && c.dim == dim && c.rowCnt == cnt && c.maxID == maxID.Int64 && len(c.ids) == int(cnt) {
 		return nil
 	}
 
 	if cnt == 0 {
+		c.model = model
 		c.dim = dim
 		c.rowCnt = 0
 		c.maxID = 0
@@ -98,9 +105,14 @@ func (c *dbVectorCache) ensureLoaded(ctx context.Context, db *sql.DB, dim int) e
 		return nil
 	}
 
-	rows, err := db.QueryContext(ctx,
-		`SELECT id, scope, embedding FROM chunks WHERE embedding IS NOT NULL AND dim = ? ORDER BY id ASC`, dim,
-	)
+	loadQuery := `SELECT id, scope, embedding FROM chunks WHERE embedding IS NOT NULL AND dim = ?`
+	loadArgs := []interface{}{dim}
+	if model != "" {
+		loadQuery += ` AND model = ?`
+		loadArgs = append(loadArgs, model)
+	}
+	loadQuery += ` ORDER BY id ASC`
+	rows, err := db.QueryContext(ctx, loadQuery, loadArgs...)
 	if err != nil {
 		return err
 	}
@@ -131,6 +143,7 @@ func (c *dbVectorCache) ensureLoaded(ctx context.Context, db *sql.DB, dim int) e
 		return err
 	}
 
+	c.model = model
 	c.dim = dim
 	c.rowCnt = cnt
 	c.maxID = maxID.Int64
@@ -144,10 +157,11 @@ func (c *dbVectorCache) queryTopK(
 	ctx context.Context,
 	db *sql.DB,
 	filterScope string,
+	model string,
 	queryVec []float32,
 	capLimit int,
 ) ([]chunkCandidate, bool, error) {
-	if err := c.ensureLoaded(ctx, db, len(queryVec)); err != nil {
+	if err := c.ensureLoaded(ctx, db, model, len(queryVec)); err != nil {
 		return nil, false, err
 	}
 
@@ -155,7 +169,7 @@ func (c *dbVectorCache) queryTopK(
 	defer c.mu.RUnlock()
 
 	n := len(c.ids)
-	if n == 0 || c.dim != len(queryVec) {
+	if n == 0 || c.model != model || c.dim != len(queryVec) {
 		return nil, true, nil
 	}
 

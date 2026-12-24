@@ -459,10 +459,11 @@ func (e *Engine) SearchHybrid(ctx context.Context, opts SearchOptions, embedder 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Check if any target DB has embeddings before computing query vector.
+			modelName := embedder.Model()
+			// Check if any target DB has embeddings for this model before computing query vector.
 			embTargets := make([]dbTarget, 0, len(targets))
 			for _, tgt := range targets {
-				hasEmb, err := dbHasEmbeddings(ctx, tgt.db, tgt.filterScope)
+				hasEmb, err := dbHasEmbeddings(ctx, tgt.db, tgt.filterScope, modelName)
 				if err == nil && hasEmb {
 					embTargets = append(embTargets, tgt)
 				}
@@ -482,7 +483,7 @@ func (e *Engine) SearchHybrid(ctx context.Context, opts SearchOptions, embedder 
 				targetWG.Add(1)
 				go func() {
 					defer targetWG.Done()
-					vecs, err := e.queryTargetVector(ctx, tgt.db, opts, tgt.filterScope, queryVec, hybridCandidateCap)
+					vecs, err := e.queryTargetVector(ctx, tgt.db, opts, tgt.filterScope, modelName, queryVec, hybridCandidateCap)
 					targetMu.Lock()
 					defer targetMu.Unlock()
 					if err != nil && vecErr == nil {
@@ -630,7 +631,25 @@ func fallbackChunkSnippet(content, title, heading string) string {
 	return s
 }
 
+func isFTS5MissingRowErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "fts5: missing row") || strings.Contains(msg, "from content table")
+}
+
 func queryChunksFTS(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, capLimit int) ([]chunkCandidate, error) {
+	out, err := runChunksFTSQuery(ctx, db, opts, filterScope, capLimit)
+	if isFTS5MissingRowErr(err) {
+		if _, rebuildErr := db.ExecContext(ctx, `INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); rebuildErr == nil {
+			return runChunksFTSQuery(ctx, db, opts, filterScope, capLimit)
+		}
+	}
+	return out, err
+}
+
+func runChunksFTSQuery(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, capLimit int) ([]chunkCandidate, error) {
 	wordReg := regexp.MustCompile(`[a-zA-Z0-9_\-]+`)
 	words := wordReg.FindAllString(strings.TrimSpace(opts.Query), -1)
 	if len(words) == 0 {
@@ -695,9 +714,13 @@ func queryChunksFTS(ctx context.Context, db *sql.DB, opts SearchOptions, filterS
 	return out, rows.Err()
 }
 
-func dbHasEmbeddings(ctx context.Context, db *sql.DB, filterScope string) (bool, error) {
+func dbHasEmbeddings(ctx context.Context, db *sql.DB, filterScope, model string) (bool, error) {
 	query := `SELECT EXISTS(SELECT 1 FROM chunks WHERE embedding IS NOT NULL`
 	var args []interface{}
+	if model != "" {
+		query += ` AND model = ?`
+		args = append(args, model)
+	}
 	if filterScope != "" && filterScope != "all" {
 		query += ` AND scope = ?`
 		args = append(args, filterScope)
@@ -715,12 +738,12 @@ func (e *Engine) HasAnyEmbeddings(ctx context.Context) bool {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if ok, err := dbHasEmbeddings(ctx, e.db, ""); err == nil && ok {
+	if ok, err := dbHasEmbeddings(ctx, e.db, "", ""); err == nil && ok {
 		return true
 	}
 	if e.sourcesDB != nil || e.sourcesDBExistsOnDisk() {
 		if sdb, err := e.ensureSourcesDB(); err == nil {
-			if ok, err := dbHasEmbeddings(ctx, sdb, ""); err == nil && ok {
+			if ok, err := dbHasEmbeddings(ctx, sdb, "", ""); err == nil && ok {
 				return true
 			}
 		}
@@ -758,7 +781,7 @@ func pushTopK(h *scoredChunkMinHeap, capLimit int, item scoredChunkID) {
 	}
 }
 
-func (e *Engine) queryTargetVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
+func (e *Engine) queryTargetVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope, model string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
 	if strings.TrimSpace(opts.NoteType) == "" && strings.TrimSpace(opts.Tag) == "" {
 		e.vecCacheMu.RLock()
 		vc := e.vecCache
@@ -772,18 +795,18 @@ func (e *Engine) queryTargetVector(ctx context.Context, db *sql.DB, opts SearchO
 				targetCache = &vc.sources
 			}
 			if targetCache != nil {
-				if res, ok, err := targetCache.queryTopK(ctx, db, filterScope, queryVec, capLimit); err == nil && ok {
+				if res, ok, err := targetCache.queryTopK(ctx, db, filterScope, model, queryVec, capLimit); err == nil && ok {
 					return res, nil
 				}
 			}
 		}
 	}
-	return queryChunksVector(ctx, db, opts, filterScope, queryVec, capLimit)
+	return queryChunksVector(ctx, db, opts, filterScope, model, queryVec, capLimit)
 }
 
 const vectorScanBatchSize = 4096
 
-func queryChunksVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
+func queryChunksVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope, model string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
 	if capLimit <= 0 {
 		return nil, nil
 	}
@@ -801,6 +824,10 @@ func queryChunksVector(ctx context.Context, db *sql.DB, opts SearchOptions, filt
 	}
 	qb.WriteString(`WHERE c.embedding IS NOT NULL AND c.dim = ?`)
 	args = append(args, len(queryVec))
+	if model != "" {
+		qb.WriteString(` AND c.model = ?`)
+		args = append(args, model)
+	}
 
 	if filterScope != "" && filterScope != "all" {
 		if needsMetaJoin {

@@ -218,6 +218,10 @@ func TestMetacognition_SkipsNoOpEvolutionLog(t *testing.T) {
 }
 
 func TestUpdateDashboardMetricas_PopulatesArchetypePercentages(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
 	tempVault := t.TempDir()
 	dailyDir := filepath.Join(tempVault, "daily")
 	if err := os.MkdirAll(dailyDir, 0750); err != nil {
@@ -255,13 +259,31 @@ tempo-E_Overhead: 3.5
 		t.Fatalf("read dashboard failed: %v", err)
 	}
 	dash := string(dashData)
-	for _, want := range []string{"5.7h", "17.6%", "8.8%", "11.8%", "61.7%"} {
-		if !strings.Contains(dash, want) {
-			t.Errorf("expected dashboard to contain %q, got:\n%s", want, dash)
-		}
+	if !strings.Contains(dash, "5.7h") {
+		t.Errorf("expected dashboard to contain %q, got:\n%s", "5.7h", dash)
 	}
-	if strings.Contains(dash, "**[A]") && strings.Contains(dash, "0.0%") {
-		t.Errorf("expected non-zero archetype percentages in dashboard, got:\n%s", dash)
+	wantByCode := map[string]string{
+		"[A]": "17.6%",
+		"[B]": "8.8%",
+		"[C]": "11.8%",
+		"[E]": "61.7%",
+	}
+	for code, pct := range wantByCode {
+		found := false
+		for _, line := range strings.Split(dash, "\n") {
+			if strings.Contains(line, "**"+code) {
+				found = true
+				if !strings.Contains(line, pct) {
+					t.Errorf("expected %s line to contain %q, got: %s", code, pct, line)
+				}
+				if strings.Contains(line, "0.0%") {
+					t.Errorf("expected non-zero percentage on %s line, got: %s", code, line)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("expected dashboard line for %s, got:\n%s", code, dash)
+		}
 	}
 }
 

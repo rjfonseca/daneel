@@ -1039,3 +1039,82 @@ func TestJiraConfig_FlaggedAndAgingThreshold(t *testing.T) {
 		t.Fatalf("expected default GetInReviewMaxBusinessDays()=2, got %d", got)
 	}
 }
+
+func TestEmbeddingsConfig_PrefixOverrides(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+
+	t.Run("custom model without prefixes clears inherited prefixes", func(t *testing.T) {
+		tempDir := t.TempDir()
+		cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+		yamlContent := `embeddings:
+  enabled: true
+  model: intfloat/multilingual-e5-small
+  query_prefix: "query: "
+  doc_prefix: "passage: "
+`
+		if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadConfig(tempDir, cfgPath, false)
+		if err != nil {
+			t.Fatalf("LoadConfig failed: %v", err)
+		}
+		if loaded.Embeddings.QueryPrefix != "query: " || loaded.Embeddings.DocPrefix != "passage: " {
+			t.Fatalf("expected explicit e5 prefixes preserved, got query=%q doc=%q", loaded.Embeddings.QueryPrefix, loaded.Embeddings.DocPrefix)
+		}
+	})
+
+	t.Run("explicit empty prefixes override defaults", func(t *testing.T) {
+		tempDir := t.TempDir()
+		cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+		yamlContent := `embeddings:
+  enabled: true
+  model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  query_prefix: ""
+  doc_prefix: ""
+`
+		if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadConfig(tempDir, cfgPath, false)
+		if err != nil {
+			t.Fatalf("LoadConfig failed: %v", err)
+		}
+		if loaded.Embeddings.QueryPrefix != "" || loaded.Embeddings.DocPrefix != "" {
+			t.Fatalf("expected empty prefixes preserved, got query=%q doc=%q", loaded.Embeddings.QueryPrefix, loaded.Embeddings.DocPrefix)
+		}
+	})
+
+	t.Run("switching model via helper clears default prefixes when omitted", func(t *testing.T) {
+		def := EmbeddingsConfig{
+			Enabled:     true,
+			Provider:    "rembed",
+			Model:       "intfloat/multilingual-e5-small",
+			QueryPrefix: "query: ",
+			DocPrefix:   "passage: ",
+		}
+		rawYAML := []byte("embeddings:\n  model: BAAI/bge-m3\n")
+		got := applyEmbeddingsYAML(def, rawYAML)
+		if got.Model != "BAAI/bge-m3" {
+			t.Fatalf("expected model BAAI/bge-m3, got %q", got.Model)
+		}
+		if got.QueryPrefix != "" || got.DocPrefix != "" {
+			t.Fatalf("expected omitted prefixes to clear on model switch, got query=%q doc=%q", got.QueryPrefix, got.DocPrefix)
+		}
+
+		// Explicit empty string clears even when model stays the same
+		clearYAML := []byte("embeddings:\n  query_prefix: \"\"\n  doc_prefix: \"\"\n")
+		gotCleared := applyEmbeddingsYAML(def, clearYAML)
+		if gotCleared.QueryPrefix != "" || gotCleared.DocPrefix != "" {
+			t.Fatalf("expected explicit empty prefixes to clear defaults, got query=%q doc=%q", gotCleared.QueryPrefix, gotCleared.DocPrefix)
+		}
+
+		// Omitting model and prefixes keeps defaults intact
+		keepYAML := []byte("embeddings:\n  int8: true\n")
+		gotKept := applyEmbeddingsYAML(def, keepYAML)
+		if gotKept.QueryPrefix != "query: " || gotKept.DocPrefix != "passage: " || !gotKept.Int8 {
+			t.Fatalf("expected defaults kept when model unchanged and prefixes omitted, got %+v", gotKept)
+		}
+	})
+}
