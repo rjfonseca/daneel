@@ -252,6 +252,7 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
 
     const clearFlight = () => {
       if (focusAnchorRef.current.flightToken === token) {
+        focusAnchorRef.current.previousRatio = sigma.getCamera().ratio;
         focusAnchorRef.current.isProgrammaticFocusFlight = false;
       }
     };
@@ -337,6 +338,7 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
     focusAnchorRef.current.isProgrammaticFocusFlight = true;
     const clearFlight = () => {
       if (focusAnchorRef.current.flightToken === token) {
+        focusAnchorRef.current.previousRatio = sigma.getCamera().ratio;
         focusAnchorRef.current.isProgrammaticFocusFlight = false;
       }
     };
@@ -578,6 +580,9 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
   useEffect(() => {
     sigmaContext.constellation = constellation;
     if (sigma) {
+      if (constellation) {
+        focusAnchorRef.current.previousRatio = sigma.getCamera().ratio;
+      }
       sigma.refresh({ schedule: true });
     }
   }, [constellation, sigma]);
@@ -1366,6 +1371,7 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
       focusAnchorRef.current.isProgrammaticFocusFlight = true;
       const clearFocusFlight = () => {
         if (focusAnchorRef.current.flightToken === token) {
+          focusAnchorRef.current.previousRatio = sigma.getCamera().ratio;
           focusAnchorRef.current.isProgrammaticFocusFlight = false;
         }
       };
@@ -1504,6 +1510,8 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
         } else if (nodeId.startsWith('__CAT_')) {
           handleClusterActivate(nodeId);
         } else {
+          smoothCameraRef.current?.cancelFlight();
+          focusAnchorRef.current.previousRatio = sigma.getCamera().ratio;
           onFocusNode(nodeId);
         }
       }
