@@ -135,12 +135,14 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
     clusterAnchorRatio: number | null;
     constellationAnchorRatio: number | null;
     isProgrammaticFocusFlight: boolean;
+    flightToken: number;
     previousRatio: number;
   }>({
     sectorAnchorRatio: null,
     clusterAnchorRatio: null,
     constellationAnchorRatio: null,
     isProgrammaticFocusFlight: false,
+    flightToken: 0,
     previousRatio: 1.0,
   });
   const drawerWidthRef = useRef(drawerWidth);
@@ -236,10 +238,13 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
       focusAnchorRef.current.sectorAnchorRatio = framing.ratio;
       focusAnchorRef.current.clusterAnchorRatio = null;
     }
+    const token = ++focusAnchorRef.current.flightToken;
     focusAnchorRef.current.isProgrammaticFocusFlight = true;
 
     const clearFlight = () => {
-      focusAnchorRef.current.isProgrammaticFocusFlight = false;
+      if (focusAnchorRef.current.flightToken === token) {
+        focusAnchorRef.current.isProgrammaticFocusFlight = false;
+      }
     };
     const animator = smoothCameraRef.current;
     if (animator) {
@@ -319,16 +324,27 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
     focusAnchorRef.current.sectorAnchorRatio = null;
     focusAnchorRef.current.clusterAnchorRatio = null;
     focusAnchorRef.current.constellationAnchorRatio = null;
-    focusAnchorRef.current.isProgrammaticFocusFlight = false;
+    const token = ++focusAnchorRef.current.flightToken;
+    focusAnchorRef.current.isProgrammaticFocusFlight = true;
+    const clearFlight = () => {
+      if (focusAnchorRef.current.flightToken === token) {
+        focusAnchorRef.current.isProgrammaticFocusFlight = false;
+      }
+    };
     sigmaContext.focusedSector = null;
     sigmaContext.focusedCluster = null;
     setFocusedSector(null);
     if (setFocusedCluster) setFocusedCluster(null);
+    const dur = cameraDuration(900);
     const animator = smoothCameraRef.current;
     if (animator) {
-      animator.animateTo({ x: 0.5, y: 0.5, ratio: 1, angle: 0 }, { duration: cameraDuration(900), easing: 'cubicInOut' });
+      animator.animateTo(
+        { x: 0.5, y: 0.5, ratio: 1, angle: 0 },
+        { duration: dur, easing: 'cubicInOut', onComplete: clearFlight, onCancel: clearFlight }
+      );
     } else {
-      sigma.getCamera().animatedReset({ duration: cameraDuration(900) });
+      sigma.getCamera().animatedReset({ duration: dur });
+      window.setTimeout(clearFlight, dur + 50);
     }
   }, [setFocusedSector, setFocusedCluster, sigma, cameraDuration]);
 
@@ -417,6 +433,7 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
       maxRatio: MAX_CAMERA_RATIO,
       onUserWheelInterrupt: () => {
         userHasInteractedRef.current = true;
+        focusAnchorRef.current.flightToken += 1;
         focusAnchorRef.current.isProgrammaticFocusFlight = false;
       },
     });
@@ -1336,9 +1353,12 @@ export const GalaxyController: React.FC<GalaxyControllerProps> = ({
       });
 
       focusAnchorRef.current.constellationAnchorRatio = camTarget.ratio;
+      const token = ++focusAnchorRef.current.flightToken;
       focusAnchorRef.current.isProgrammaticFocusFlight = true;
       const clearFocusFlight = () => {
-        focusAnchorRef.current.isProgrammaticFocusFlight = false;
+        if (focusAnchorRef.current.flightToken === token) {
+          focusAnchorRef.current.isProgrammaticFocusFlight = false;
+        }
       };
 
       const animator = smoothCameraRef.current;

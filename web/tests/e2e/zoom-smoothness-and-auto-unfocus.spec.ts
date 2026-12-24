@@ -234,7 +234,11 @@ test.describe('Crisp Stellar Zoom, Smooth Wheel & 2-Step Hierarchical Auto-Unfoc
     expect(returnBtnBox!.y).toBeGreaterThanOrEqual(headerBottom + 12);
     await returnBtn.click();
     await expect(returnBtn).toBeHidden({ timeout: 5000 });
-    await page.waitForTimeout(1100);
+    await page.waitForFunction(
+      () => (window.__sigmaInstance?.getCamera().getState().ratio ?? 0) > 0.85,
+      { timeout: 5000 }
+    );
+    await page.waitForTimeout(250);
 
     // 3. Click a note -> soft cosmic dimming keeps background stars visible & zoom-out releases constellation while reader stays open
     await page.evaluate(() => {
