@@ -3,9 +3,11 @@ package search
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -394,5 +396,282 @@ func TestOpen_InMemoryDB(t *testing.T) {
 
 	if engine.SourcesDBPath() != ":memory:" {
 		t.Fatalf("expected SourcesDBPath=':memory:', got %q", engine.SourcesDBPath())
+	}
+}
+
+func TestFTS5SchemaV2Migration_PreservesSearchAndEmbeddings(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	_ = os.MkdirAll(notesDir, 0750)
+	notePath := filepath.Join(notesDir, "raft.md")
+	_ = os.WriteFile(notePath, []byte("# Raft Consensus\n## Election\nLeader election protocol.\n"), 0600)
+
+	dbPath := filepath.Join(tempDir, "legacy_v1.db")
+
+	// Build a legacy v1 SQLite database manually (standalone chunks_fts, mismatched notes_fts rowid)
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("raw sql.Open failed: %v", err)
+	}
+	legacyDDL := []string{
+		`CREATE TABLE index_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+		`CREATE TABLE notes_meta (
+			rel_path TEXT PRIMARY KEY, title TEXT, category TEXT, scope TEXT,
+			note_type TEXT, description TEXT, tags TEXT, headings TEXT, aliases TEXT, mtime REAL
+		);`,
+		`CREATE VIRTUAL TABLE notes_fts USING fts5(
+			rel_path UNINDEXED, title, category, scope, note_type,
+			description, tags, headings, content, tokenize="porter unicode61"
+		);`,
+		`CREATE TABLE chunks (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, rel_path TEXT NOT NULL, chunk_idx INTEGER NOT NULL,
+			scope TEXT NOT NULL, heading TEXT NOT NULL DEFAULT '', content TEXT NOT NULL,
+			content_hash TEXT NOT NULL, embedding BLOB, model TEXT NOT NULL DEFAULT '',
+			dim INTEGER NOT NULL DEFAULT 0, mtime REAL NOT NULL, UNIQUE(rel_path, chunk_idx)
+		);`,
+		`CREATE VIRTUAL TABLE chunks_fts USING fts5(
+			rel_path UNINDEXED, chunk_idx UNINDEXED, scope UNINDEXED,
+			heading, content, tokenize="porter unicode61"
+		);`,
+	}
+	for _, q := range legacyDDL {
+		if _, err := rawDB.Exec(q); err != nil {
+			t.Fatalf("legacy DDL failed: %v", err)
+		}
+	}
+
+	// Insert dummy note_meta row then delete it to force rowid mismatch
+	_, _ = rawDB.Exec(`INSERT INTO notes_meta(rel_path, title, category, scope, note_type, description, tags, headings, aliases, mtime)
+		VALUES ('notes/dummy.md', 'Dummy', 'notes', 'tech', 'note', '', '', '', '', 1.0)`)
+	_, _ = rawDB.Exec(`DELETE FROM notes_meta WHERE rel_path = 'notes/dummy.md'`)
+	// Insert real note in notes_meta (gets rowid 2) and notes_fts (gets rowid 1 -> mismatched!)
+	_, err = rawDB.Exec(`INSERT INTO notes_meta(rel_path, title, category, scope, note_type, description, tags, headings, aliases, mtime)
+		VALUES ('notes/raft.md', 'Raft Consensus', 'notes', 'tech', 'note', 'Consensus note', '', 'Election', '', 1.0)`)
+	if err != nil {
+		t.Fatalf("seed notes_meta failed: %v", err)
+	}
+	_, err = rawDB.Exec(`INSERT INTO notes_fts(rel_path, title, category, scope, note_type, description, tags, headings, content)
+		VALUES ('notes/raft.md', 'Raft Consensus', 'notes', 'tech', 'note', 'Consensus note', '', 'Election', 'Leader election protocol.')`)
+	if err != nil {
+		t.Fatalf("seed notes_fts failed: %v", err)
+	}
+
+	embVec := normalizeL2([]float32{1, 0, 0, 0})
+	embBlob := encodeVector(embVec)
+	_, err = rawDB.Exec(`INSERT INTO chunks(rel_path, chunk_idx, scope, heading, content, content_hash, embedding, model, dim, mtime)
+		VALUES ('notes/raft.md', 0, 'tech', 'Election', 'Leader election protocol.', 'abc123', ?, 'mock-model', 4, 1.0)`, embBlob)
+	if err != nil {
+		t.Fatalf("seed chunks failed: %v", err)
+	}
+	_, err = rawDB.Exec(`INSERT INTO chunks_fts(rel_path, chunk_idx, scope, heading, content)
+		VALUES ('notes/raft.md', 0, 'tech', 'Election', 'Leader election protocol.')`)
+	if err != nil {
+		t.Fatalf("seed chunks_fts failed: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close rawDB failed: %v", err)
+	}
+
+	// Open with search.Open -> must migrate to schema v2 seamlessly
+	engine, err := Open(dbPath, tempDir)
+	if err != nil {
+		t.Fatalf("Open(legacy_v1) failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	// 1. Verify schema version metadata
+	var schemaVer string
+	if err := engine.DB().QueryRow(`SELECT value FROM index_metadata WHERE key = 'fts_schema_version'`).Scan(&schemaVer); err != nil || schemaVer != "2" {
+		t.Fatalf("expected fts_schema_version='2', got %q (err=%v)", schemaVer, err)
+	}
+
+	// 2. Verify chunks_fts is external-content FTS5
+	var chunksFTSSQL string
+	if err := engine.DB().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='chunks_fts'`).Scan(&chunksFTSSQL); err != nil {
+		t.Fatalf("failed to read chunks_fts DDL: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(chunksFTSSQL), "content='chunks'") {
+		t.Fatalf("expected external-content chunks_fts, got DDL: %s", chunksFTSSQL)
+	}
+
+	// 3. Verify triggers exist
+	for _, trig := range []string{"chunks_ai", "chunks_ad", "chunks_au"} {
+		var name string
+		if err := engine.DB().QueryRow(`SELECT name FROM sqlite_master WHERE type='trigger' AND name=?`, trig).Scan(&name); err != nil {
+			t.Fatalf("expected trigger %s to exist, err=%v", trig, err)
+		}
+	}
+
+	// 4. Verify notes_fts.rowid == notes_meta.rowid
+	var metaRowID, ftsRowID int64
+	if err := engine.DB().QueryRow(`SELECT rowid FROM notes_meta WHERE rel_path = 'notes/raft.md'`).Scan(&metaRowID); err != nil {
+		t.Fatalf("read meta rowid failed: %v", err)
+	}
+	if err := engine.DB().QueryRow(`SELECT rowid FROM notes_fts WHERE rel_path = 'notes/raft.md'`).Scan(&ftsRowID); err != nil {
+		t.Fatalf("read fts rowid failed: %v", err)
+	}
+	if metaRowID != ftsRowID {
+		t.Fatalf("expected aligned rowids, got notes_meta=%d notes_fts=%d", metaRowID, ftsRowID)
+	}
+
+	// 5. Verify existing embedding preserved
+	var preservedModel string
+	var preservedDim int
+	if err := engine.DB().QueryRow(`SELECT model, dim FROM chunks WHERE rel_path = 'notes/raft.md'`).Scan(&preservedModel, &preservedDim); err != nil {
+		t.Fatalf("failed to read preserved embedding: %v", err)
+	}
+	if preservedModel != "mock-model" || preservedDim != 4 {
+		t.Fatalf("expected preserved embedding mock-model/4, got %s/%d", preservedModel, preservedDim)
+	}
+
+	// 6. Verify BM25 Search and SearchHybrid still find migrated rows
+	res, err := engine.Search(ctx, "Leader election", "tech", 10)
+	if err != nil || len(res) != 1 {
+		t.Fatalf("expected 1 BM25 search hit after migration, got %d (err=%v)", len(res), err)
+	}
+	hybRes, err := engine.SearchHybrid(ctx, SearchOptions{Query: "Leader election", Scope: "tech", Limit: 10}, nil)
+	if err != nil || len(hybRes) != 1 {
+		t.Fatalf("expected 1 hybrid search hit after migration, got %d (err=%v)", len(hybRes), err)
+	}
+
+	// 7. Update note and verify zero duplicate/orphan FTS rows
+	_ = os.WriteFile(notePath, []byte("# Raft Consensus\n## Election\nUpdated quorum heartbeat protocol.\n"), 0600)
+	if err := engine.IndexNote(ctx, "notes/raft.md"); err != nil {
+		t.Fatalf("IndexNote after migration failed: %v", err)
+	}
+	var notesFTSCount, chunksFTSCount int
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM notes_fts`).Scan(&notesFTSCount)
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM chunks_fts`).Scan(&chunksFTSCount)
+	if notesFTSCount != 1 || chunksFTSCount != 1 {
+		t.Fatalf("expected 1 row in notes_fts and chunks_fts after update, got notes=%d chunks=%d", notesFTSCount, chunksFTSCount)
+	}
+
+	// Old term must be gone, new term must match
+	oldRes, _ := engine.Search(ctx, "Leader", "tech", 10)
+	newRes, _ := engine.Search(ctx, "quorum", "tech", 10)
+	if len(oldRes) != 0 || len(newRes) != 1 {
+		t.Fatalf("expected old=0 and new=1 after update, got old=%d new=%d", len(oldRes), len(newRes))
+	}
+
+	// 8. Delete note and re-index -> zero orphan rows anywhere
+	_ = os.Remove(notePath)
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatalf("IndexVault prune failed: %v", err)
+	}
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM notes_fts`).Scan(&notesFTSCount)
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM chunks_fts`).Scan(&chunksFTSCount)
+	var chunksCount int
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM chunks`).Scan(&chunksCount)
+	if notesFTSCount != 0 || chunksFTSCount != 0 || chunksCount != 0 {
+		t.Fatalf("expected all rows pruned, got notes_fts=%d chunks_fts=%d chunks=%d", notesFTSCount, chunksFTSCount, chunksCount)
+	}
+}
+
+func TestFTS5DeletesUseRowIDAndSkipNewFiles(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	_ = os.MkdirAll(notesDir, 0750)
+	_ = os.WriteFile(filepath.Join(notesDir, "a.md"), []byte("# Alpha\n## One\nFirst unique alpha term.\n"), 0600)
+	_ = os.WriteFile(filepath.Join(notesDir, "b.md"), []byte("# Beta\n## Two\nSecond unique beta term.\n"), 0600)
+
+	engine, err := Open(filepath.Join(tempDir, "vault_index.db"), tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	// Add a third note via IndexNote
+	_ = os.WriteFile(filepath.Join(notesDir, "c.md"), []byte("# Gamma\n## Three\nThird unique gamma term.\n"), 0600)
+	if err := engine.IndexNote(ctx, "notes/c.md"); err != nil {
+		t.Fatalf("IndexNote failed: %v", err)
+	}
+
+	// Verify rowid alignment across all notes
+	rows, err := engine.DB().Query(`
+		SELECT m.rel_path, m.rowid, f.rowid
+		FROM notes_meta m
+		JOIN notes_fts f ON f.rel_path = m.rel_path
+	`)
+	if err != nil {
+		t.Fatalf("rowid alignment query failed: %v", err)
+	}
+	defer rows.Close() //nolint:errcheck
+	aligned := 0
+	for rows.Next() {
+		var p string
+		var mID, fID int64
+		if err := rows.Scan(&p, &mID, &fID); err != nil {
+			t.Fatal(err)
+		}
+		if mID != fID {
+			t.Fatalf("misaligned rowid for %s: notes_meta=%d notes_fts=%d", p, mID, fID)
+		}
+		aligned++
+	}
+	if aligned != 3 {
+		t.Fatalf("expected 3 aligned notes, got %d", aligned)
+	}
+
+	// Updating embeddings must NOT corrupt or desync chunks_fts
+	emb := newSemanticMockEmbedder()
+	embedded, err := engine.EmbedPendingChunks(ctx, emb, "all", 64, 0, nil)
+	if err != nil || embedded != 3 {
+		t.Fatalf("expected 3 embedded chunks, got %d (err=%v)", embedded, err)
+	}
+
+	// Run FTS5 integrity check on chunks_fts
+	if _, err := engine.DB().Exec(`INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')`); err != nil {
+		t.Fatalf("chunks_fts integrity check failed after embedding update: %v", err)
+	}
+}
+
+func BenchmarkIncrementalIndexOnLargeCorpus(b *testing.B) {
+	tempDir := b.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	_ = os.MkdirAll(notesDir, 0750)
+
+	const baseNotes = 1500
+	for i := 0; i < baseNotes; i++ {
+		p := filepath.Join(notesDir, fmt.Sprintf("doc_%04d.md", i))
+		content := fmt.Sprintf("# Document %d\n## Overview\nArchitecture notes about distributed systems and indexing %d.\n## Details\nAdditional payload section for chunk volume %d.\n", i, i, i)
+		_ = os.WriteFile(p, []byte(content), 0600)
+	}
+
+	dbPath := filepath.Join(tempDir, "bench_large.db")
+	engine, err := Open(dbPath, tempDir)
+	if err != nil {
+		b.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, true); err != nil {
+		b.Fatalf("seed IndexVault failed: %v", err)
+	}
+
+	b.ResetTimer()
+	for iter := 0; iter < b.N; iter++ {
+		b.StopTimer()
+		for j := 0; j < 20; j++ {
+			modPath := filepath.Join(notesDir, fmt.Sprintf("doc_%04d.md", j))
+			content := fmt.Sprintf("# Document %d\n## Overview\nUpdated iteration %d distributed systems %d.\n## Details\nUpdated details %d.\n", j, iter, j, iter)
+			_ = os.WriteFile(modPath, []byte(content), 0600)
+			newPath := filepath.Join(notesDir, fmt.Sprintf("new_%d_%02d.md", iter, j))
+			newContent := fmt.Sprintf("# New Doc %d-%d\n## Section\nFresh content %d.\n", iter, j, j)
+			_ = os.WriteFile(newPath, []byte(newContent), 0600)
+		}
+		b.StartTimer()
+		if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+			b.Fatalf("incremental IndexVault failed: %v", err)
+		}
 	}
 }

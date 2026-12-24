@@ -171,6 +171,66 @@ Followers append log entries and commit snapshots.
 	}
 }
 
+func TestEmbedPendingChunksForPath_AndScopePriority(t *testing.T) {
+	vaultRoot := t.TempDir()
+	dbPath := filepath.Join(t.TempDir(), "vault_index.db")
+
+	writeTestNote(t, vaultRoot, "notes/arch/a.md", "# Arch A\n## Sec\nCurated note A.\n")
+	writeTestNote(t, vaultRoot, "notes/arch/b.md", "# Arch B\n## Sec\nCurated note B.\n")
+	writeTestNote(t, vaultRoot, "sources/external.md", "# External\n## Sec\nExternal source note.\n")
+
+	engine, err := Open(dbPath, vaultRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close() //nolint:errcheck
+
+	ctx := context.Background()
+	if _, _, err := engine.IndexVault(ctx, []string{"notes", "sources"}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	emb := newSemanticMockEmbedder()
+
+	// 1. Scoped single-file embed touches ONLY notes/arch/a.md
+	done, err := engine.EmbedPendingChunksForPath(ctx, emb, "notes/arch/a.md", false, 64, 0, nil)
+	if err != nil {
+		t.Fatalf("EmbedPendingChunksForPath failed: %v", err)
+	}
+	if done != 1 {
+		t.Fatalf("expected 1 embedded chunk for a.md, got %d", done)
+	}
+
+	// 2. Global embed with limit=1 must prioritize curated DB (notes/arch/b.md) over sources_index.db
+	done, err = engine.EmbedPendingChunksWithOptions(ctx, emb, EmbedOptions{
+		Scopes:    []string{"sources", "all"},
+		BatchSize: 64,
+		Limit:     1,
+	})
+	if err != nil {
+		t.Fatalf("EmbedPendingChunksWithOptions failed: %v", err)
+	}
+	if done != 1 {
+		t.Fatalf("expected 1 embedded chunk, got %d", done)
+	}
+
+	var embB int
+	_ = engine.DB().QueryRow(`SELECT COUNT(*) FROM chunks WHERE rel_path = 'notes/arch/b.md' AND embedding IS NOT NULL`).Scan(&embB)
+	if embB != 1 {
+		t.Fatalf("expected curated note b.md to be prioritized before sources, got embB=%d", embB)
+	}
+
+	sdb, err := engine.SourcesDB(ctx)
+	if err != nil || sdb == nil {
+		t.Fatalf("expected sourcesDB to exist, err=%v", err)
+	}
+	var embSrc int
+	_ = sdb.QueryRow(`SELECT COUNT(*) FROM chunks WHERE embedding IS NOT NULL`).Scan(&embSrc)
+	if embSrc != 0 {
+		t.Fatalf("expected sources chunk to remain unembedded while curated DB had pending items, got %d", embSrc)
+	}
+}
+
 func TestSearchHybrid_RRFFusionAndGracefulFallback(t *testing.T) {
 	vaultRoot := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "vault_index.db")
@@ -321,7 +381,7 @@ Uses porter unicode61 tokenizer for fast lexical search.
 		t.Fatal(err)
 	}
 
-	if err := engine.WarmVectorCache(ctx, emb.Dimensions()); err != nil {
+	if err := engine.WarmVectorCache(ctx, emb.Model(), emb.Dimensions()); err != nil {
 		t.Fatal(err)
 	}
 	cached, err := engine.SearchHybrid(ctx, SearchOptions{Query: "consensus", Scope: "tech", Limit: 5}, emb)
@@ -386,12 +446,179 @@ func BenchmarkQueryChunksVector(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		res, err := queryChunksVector(ctx, engine.DB(), SearchOptions{Query: "test", Scope: "tech", Limit: 10}, "tech", vec, hybridCandidateCap)
+		res, err := queryChunksVector(ctx, engine.DB(), SearchOptions{Query: "test", Scope: "tech", Limit: 10}, "tech", "test-model", vec, hybridCandidateCap)
 		if err != nil {
 			b.Fatal(err)
 		}
 		if len(res) != hybridCandidateCap {
 			b.Fatalf("expected %d results, got %d", hybridCandidateCap, len(res))
 		}
+	}
+}
+
+type fixedVecEmbedder struct {
+	model string
+	vec   []float32
+}
+
+func (f *fixedVecEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i := range texts {
+		out[i] = normalizeL2(f.vec)
+	}
+	return out, nil
+}
+
+func (f *fixedVecEmbedder) EmbedQuery(_ context.Context, _ string) ([]float32, error) {
+	return normalizeL2(f.vec), nil
+}
+
+func (f *fixedVecEmbedder) Model() string   { return f.model }
+func (f *fixedVecEmbedder) Dimensions() int { return len(f.vec) }
+func (f *fixedVecEmbedder) Close() error    { return nil }
+
+func TestSearchHybrid_ModelSpaceIsolation(t *testing.T) {
+	vaultRoot := t.TempDir()
+	dbPath := filepath.Join(t.TempDir(), "vault_index.db")
+
+	writeTestNote(t, vaultRoot, "notes/arch/old.md", `---
+type: arquitetura
+description: Legacy model vector note
+---
+# Old Vector Note
+Unrelated alpha token.
+`)
+	writeTestNote(t, vaultRoot, "notes/arch/new.md", `---
+type: arquitetura
+description: Current model vector note
+---
+# New Vector Note
+Unrelated beta token.
+`)
+
+	engine, err := Open(dbPath, vaultRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close() //nolint:errcheck
+
+	ctx := context.Background()
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same dim (4), different model spaces:
+	// old.md gets [1,0,0,0] under "old-model" (exact match to query)
+	// new.md gets [0,1,0,0] under "new-model"
+	oldBlob := encodeVector(normalizeL2([]float32{1, 0, 0, 0}))
+	newBlob := encodeVector(normalizeL2([]float32{0, 1, 0, 0}))
+	if _, err := engine.DB().ExecContext(ctx, `UPDATE chunks SET embedding = ?, model = 'old-model', dim = 4 WHERE rel_path = 'notes/arch/old.md'`, oldBlob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.DB().ExecContext(ctx, `UPDATE chunks SET embedding = ?, model = 'new-model', dim = 4 WHERE rel_path = 'notes/arch/new.md'`, newBlob); err != nil {
+		t.Fatal(err)
+	}
+
+	// Query with NO lexical match so only vector hits can return results.
+	embNew := &fixedVecEmbedder{model: "new-model", vec: []float32{1, 0, 0, 0}}
+
+	// 1. Uncached path must NOT return old-model chunk
+	uncached, err := engine.SearchHybrid(ctx, SearchOptions{Query: "zzznomatch", Scope: "tech", Limit: 5}, embNew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(uncached) != 1 || uncached[0].RelPath != "notes/arch/new.md" {
+		t.Fatalf("uncached: expected only new.md from new-model, got %+v", uncached)
+	}
+
+	// 2. VectorCache path must NOT return old-model chunk
+	if err := engine.WarmVectorCache(ctx, embNew.Model(), embNew.Dimensions()); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := engine.SearchHybrid(ctx, SearchOptions{Query: "zzznomatch", Scope: "tech", Limit: 5}, embNew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cached) != 1 || cached[0].RelPath != "notes/arch/new.md" {
+		t.Fatalf("cached: expected only new.md from new-model, got %+v", cached)
+	}
+
+	// 3. When DB only has old-model embeddings, searching with another model skips vector search cleanly
+	embThird := &fixedVecEmbedder{model: "third-model", vec: []float32{1, 0, 0, 0}}
+	lexOnly, err := engine.SearchHybrid(ctx, SearchOptions{Query: "alpha", Scope: "tech", Limit: 5}, embThird)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lexOnly) != 1 || lexOnly[0].RelPath != "notes/arch/old.md" {
+		t.Fatalf("expected clean BM25 fallback for alpha, got %+v", lexOnly)
+	}
+	hasThird, err := dbHasEmbeddings(ctx, engine.DB(), "tech", "third-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasThird {
+		t.Fatal("expected dbHasEmbeddings to return false for absent third-model")
+	}
+}
+
+func TestSearchHybrid_AutoHealsFTS5MissingRow(t *testing.T) {
+	vaultRoot := t.TempDir()
+	dbPath := filepath.Join(t.TempDir(), "vault_index.db")
+
+	writeTestNote(t, vaultRoot, "notes/arch/keep.md", `---
+type: arquitetura
+description: Surviving note
+---
+# Surviving Note
+Shared keyword resilience and keepunique token.
+`)
+	writeTestNote(t, vaultRoot, "notes/arch/orphan.md", `---
+type: arquitetura
+description: Orphaned note
+---
+# Orphaned Note
+Shared keyword resilience and orphanunique token.
+`)
+
+	engine, err := Open(dbPath, vaultRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close() //nolint:errcheck
+
+	ctx := context.Background()
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate external-content FTS5 desync: delete from chunks with chunks_ad disabled
+	if _, err := engine.DB().ExecContext(ctx, `DROP TRIGGER IF EXISTS chunks_ad`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.DB().ExecContext(ctx, `DELETE FROM chunks WHERE rel_path = 'notes/arch/orphan.md'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.DB().ExecContext(ctx, chunksFTSTriggerDDLs[1]); err != nil {
+		t.Fatal(err)
+	}
+
+	// Confirm it really is desynced before SearchHybrid runs
+	if _, err := engine.DB().ExecContext(ctx, `SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH 'orphanunique'`); err != nil {
+		// Expected in some SQLite builds; ignore and verify via full search below
+		t.Logf("raw fts check returned: %v", err)
+	}
+
+	// SearchHybrid must auto-heal via rebuild and return keep.md without error
+	res, err := engine.SearchHybrid(ctx, SearchOptions{Query: "resilience orphanunique", Scope: "tech", Limit: 5}, nil)
+	if err != nil {
+		t.Fatalf("expected SearchHybrid to auto-heal chunks_fts, got error: %v", err)
+	}
+	if len(res) != 1 || res[0].RelPath != "notes/arch/keep.md" {
+		t.Fatalf("expected keep.md after auto-heal, got %+v", res)
+	}
+
+	// Public RebuildChunksFTS must also succeed
+	if err := engine.RebuildChunksFTS(ctx); err != nil {
+		t.Fatalf("RebuildChunksFTS failed: %v", err)
 	}
 }

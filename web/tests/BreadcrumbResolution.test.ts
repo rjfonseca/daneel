@@ -76,7 +76,7 @@ describe('BreadcrumbResolution and GitLab Taxonomy', () => {
   it('resolves sector and category anchor keys correctly', () => {
     expect(getSectorDisplayName('__SECTOR_saas')).toBe('SAAS');
     expect(getSectorDisplayName('__SECTOR_apis')).toBe('APIS');
-    expect(getSectorDisplayName('__SECTOR_notes/arquitetura')).toBe('ARQUITETURA');
+    expect(getSectorDisplayName('__SECTOR_notes/architecture')).toBe('ARCHITECTURE');
 
     expect(getCategoryDisplayName('__CAT_sources/gitlab/acme/saas/billing')).toBe('BILLING');
     expect(getCategoryDisplayName('__CAT_sources/gitlab/acme/apis/auth')).toBe('AUTH');

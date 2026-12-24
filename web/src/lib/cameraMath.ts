@@ -1,18 +1,18 @@
 /**
  * @file cameraMath.ts
- * Funções puras de cálculo geométrico e enquadramento da câmera Sigma.js.
+ * Pure geometric calculation and camera framing functions for Sigma.js.
  *
- * Invariantes Fundamentais do Sistema Cósmico:
- * 1. No Sigma.js, camera.ratio opera como inverso de zoom:
- *    - ratio menor = mais próximo / maior magnificação (ex: 0.04 a 0.08)
- *    - ratio maior = mais distante / menor magnificação (ex: 0.40 a 1.00)
- * 2. Princípio da Âncora Intacta:
- *    - O ponto focal da câmera deve ancorar firmemente na entidade selecionada pelo usuário.
- *    - Vizinhos secundários apenas adaptam a razão de zoom (se estiverem dentro do raio local),
- *      nunca distorcendo o ponto focal para o vácuo interestelar.
- * 3. Compensação do Painel Lateral (Drawer de 440px):
- *    - Quando o drawer está aberto em telas desktop (>= 900px), o centro útil do viewport
- *      é deslocado para a esquerda: openCenterX = (width - 440) / 2.
+ * Core Cosmic System Invariants:
+ * 1. In Sigma.js, camera.ratio is inversely proportional to zoom magnification:
+ *    - smaller ratio = closer / higher magnification (e.g. 0.04 to 0.08)
+ *    - larger ratio = farther / lower magnification (e.g. 0.40 to 1.00)
+ * 2. Intact Anchor Principle:
+ *    - The focal point must anchor firmly on the user-selected entity.
+ *    - Secondary neighbors only adjust zoom ratio (within the local radius),
+ *      never pulling the focal point into empty space.
+ * 3. Lateral Drawer Compensation (440px):
+ *    - When the drawer is open on desktop viewports (>= 900px), the visible center
+ *      shifts left: openCenterX = (width - 440) / 2.
  */
 
 export interface Point2D {
@@ -51,7 +51,7 @@ export function calculateDrawerRecenterX(
 }
 
 /**
- * Garante que a razão de zoom permaneça em limites seguros.
+ * Ensures the zoom ratio stays within safe bounds.
  */
 export function clampCameraRatio(ratio: number, min: number = 0.020, max: number = 0.55): number {
   if (Number.isNaN(ratio) || !Number.isFinite(ratio)) return min;
@@ -59,8 +59,8 @@ export function clampCameraRatio(ratio: number, min: number = 0.020, max: number
 }
 
 /**
- * Calcula o enquadramento ideal para que um conjunto de pontos (estrelas de uma nebulosa/setor)
- * ocupe entre 75% e 80% da área visível da tela ("full screen").
+ * Computes optimal framing so a cluster of points (stars in a nebula/sector)
+ * covers roughly 75% to 80% of the visible viewport.
  */
 export function calculateClusterFraming(
   points: Point2D[],
@@ -114,8 +114,8 @@ export function calculateClusterFraming(
 }
 
 /**
- * Calcula a posição de câmera para focar em uma nota individual ou satélite de infraestrutura,
- * aplicando compensação paramétrica do Drawer lateral (440px).
+ * Computes the camera target for focusing an individual note or infrastructure satellite,
+ * applying parametric compensation for the lateral detail drawer (440px).
  */
 export function calculateNodeFocusCamera(
   targetFramed: Point2D,
@@ -151,7 +151,7 @@ export function calculateNodeFocusCamera(
     return (dims.width / 2 - openCenterX) * (ratio / minDim);
   };
 
-  // Satélites ARMS (na órbita externa) ancoram estritamente no próprio satélite
+  // ARMS satellites (outer orbit) anchor strictly on their own coordinates
   if (isSatellite || neighborFramedPoints.length === 0) {
     const targetRatio = satelliteRatio;
     const dx = getDx(targetRatio);
@@ -162,7 +162,7 @@ export function calculateNodeFocusCamera(
     };
   }
 
-  // Para notas conceituais: filtrar vizinhos locais (descarta links transgalácticos que distorcem o enquadramento)
+  // For conceptual notes: filter to local neighbors (discard cross-galaxy edges that skew framing)
   const localNeighbors = neighborFramedPoints.filter(p => {
     const dist = Math.hypot(p.x - targetFramed.x, p.y - targetFramed.y);
     return dist <= maxLocalRadius;

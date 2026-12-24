@@ -81,7 +81,7 @@ Daneel employs a **Progressive Disclosure** documentation model. Agents must loa
 ## 3. Visual Architecture Overview
 
 Daneel renders the second-brain graph of notes and infrastructure satellites using **Sigma.js** (WebGL-accelerated) and **Graphology**, organized within a galactic cosmic metaphor:
-- **Galactic Core / Sectors (Nebulas)**: Conceptual notes grouped by thematic directory paths (e.g., `notes/arquitetura`, `notes/pessoas`).
+- **Galactic Core / Sectors (Nebulas)**: Conceptual notes grouped by thematic directory paths (e.g., `notes/architecture`, `notes/people`).
 - **Seldon Perimeter / Foundation Orbit**: Outer orbital ring with infrastructure satellites (ARMS, Harvesters, Routines, Skills, Preflight, etc.) placed at a fixed orbital radius ($r \approx 7000$ in graph space).
 - **Cosmic Photons**: Quantum particles navigating graph edges with velocity compensated by camera zoom altitude.
 

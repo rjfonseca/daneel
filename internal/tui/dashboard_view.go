@@ -246,8 +246,8 @@ func (v *DashboardView) renderLeftPane(teleSB *strings.Builder, leftWidth int) {
 			teleSB.WriteString("\n")
 		}
 	} else if v.temporalData != nil {
-		pctA := firstPercentage(v.temporalData.Percentages, "A_Estrategico", "A")
-		pctB := firstPercentage(v.temporalData.Percentages, "B_ImpactoLocal", "B")
+		pctA := firstPercentage(v.temporalData.Percentages, "A_Strategic", "A_Estrategico", "A")
+		pctB := firstPercentage(v.temporalData.Percentages, "B_LocalImpact", "B_ImpactoLocal", "B")
 		pctC := firstPercentage(v.temporalData.Percentages, "C_GlueWork", "C")
 		pctE := firstPercentage(v.temporalData.Percentages, "E_Overhead", "E")
 

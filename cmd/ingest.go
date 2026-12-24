@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/daemon"
 	"github.com/rjfonseca/daneel/internal/ingest"
 	"github.com/rjfonseca/daneel/internal/ops/meetings"
@@ -167,7 +168,7 @@ var ingestCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("\n%s %d meeting(s) processed and archived in sources/reunioes/:\n\n", passStyle.Render("✅ Success!"), rep.TotalProcessed)
+		fmt.Printf("\n%s %d meeting(s) processed and archived in %s/:\n\n", passStyle.Render("✅ Success!"), rep.TotalProcessed, config.MeetingsDir(cfg.VaultPath))
 		for i, m := range rep.Meetings {
 			fmt.Printf("%2d. 📄 %s\n    📁 Destination: %s\n    👥 Participants: %d | 🎯 Action items: %d\n",
 				i+1,
@@ -184,11 +185,18 @@ var ingestCmd = &cobra.Command{
 		}
 
 		if ingestReindex && rep.TotalProcessed > 0 {
-			fmt.Println("🔄 Reindexing Vault with new meeting notes...")
+			fmt.Println("🔄 Indexing ingested meeting notes...")
 			if engine, err := search.Open(cfg.DBPath, cfg.VaultPath); err == nil {
-				idx, upd, _ := engine.IndexVault(cmd.Context(), cfg.GetIndexedDirs(), false)
+				for _, m := range rep.Meetings {
+					if m.SavedPath != "" {
+						_ = engine.IndexNote(cmd.Context(), m.SavedPath)
+					}
+				}
+				if ingestCleanInbox && rep.CleanedInbox > 0 {
+					_, _, _ = engine.IndexVault(cmd.Context(), []string{"inbox"}, false)
+				}
 				engine.Close() //nolint:errcheck,gosec // fully read or safe to ignore
-				fmt.Printf("   🔄 SQLite FTS5 index updated (%d new, %d modified)\n", idx, upd)
+				fmt.Printf("   🔄 SQLite FTS5 index updated (%d meeting note(s))\n", len(rep.Meetings))
 			}
 		}
 

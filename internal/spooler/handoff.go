@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 // ResolveHandoffContext queries recent sessions matching cwd from both vault inbox/sessions
@@ -17,7 +19,7 @@ func (s *Spooler) ResolveHandoffContext(vaultRoot, cwd string) (string, error) {
 
 	// 1. First, check compiled vault sessions in inbox/sessions/
 	if vaultRoot != "" {
-		sessionsDir := filepath.Join(vaultRoot, "inbox", "sessions")
+		sessionsDir := filepath.Join(vaultRoot, filepath.FromSlash(config.SessionsDir(vaultRoot)))
 		if entries, err := os.ReadDir(sessionsDir); err == nil && len(entries) > 0 {
 			// Iterate backwards (newest file names YYYY-MM-DD-HH-MM-agent.md first)
 			for i := len(entries) - 1; i >= 0; i-- {

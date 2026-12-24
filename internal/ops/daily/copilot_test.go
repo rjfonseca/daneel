@@ -2,6 +2,7 @@ package daily_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,35 +68,35 @@ func TestRunMorning_ScaffoldsDailyAndIsIdempotent(t *testing.T) {
 		t.Fatalf("failed to write inbox image: %v", err)
 	}
 
-	// 3. Setup notes/carreira/sumario-semanal-atividades-impactos-2026.md
-	backlogDir := filepath.Join(tempVault, "notes", "carreira")
+	// 3. Setup notes/career/weekly-summary-2026.md
+	backlogDir := filepath.Join(tempVault, "notes", "career")
 	if err := os.MkdirAll(backlogDir, 0750); err != nil {
 		t.Fatalf("failed to create backlog dir: %v", err)
 	}
-	sumarioContent := `# Weekly Summary
-## Foco Atual & Backlog
+	summaryContent := `# Weekly Summary
+## Current Focus & Active Backlog
 ### 🔴 P0
 - [ ] Architecture RFC: Complete design doc
 - [x] Done P0 task
 ### 🟡 P1
 - [ ] Refactor telemetry module
 `
-	if err := os.WriteFile(filepath.Join(backlogDir, "sumario-semanal-atividades-impactos-2026.md"), []byte(sumarioContent), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(backlogDir, "weekly-summary-2026.md"), []byte(summaryContent), 0600); err != nil {
 		t.Fatalf("failed to write backlog file: %v", err)
 	}
 
-	// 4. Setup sources/reunioes/ with matching and non-matching date
-	reunioesDir := filepath.Join(tempVault, "sources", "reunioes")
-	if err := os.MkdirAll(reunioesDir, 0750); err != nil {
-		t.Fatalf("failed to create reunioes dir: %v", err)
+	// 4. Setup sources/meetings/ with matching and non-matching date
+	meetingsDir := filepath.Join(tempVault, "sources", "meetings")
+	if err := os.MkdirAll(meetingsDir, 0750); err != nil {
+		t.Fatalf("failed to create meetings dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(reunioesDir, "2026-11-04-architecture-sync.md"), []byte("# Architecture Sync"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(meetingsDir, "2026-11-04-architecture-sync.md"), []byte("# Architecture Sync"), 0600); err != nil {
 		t.Fatalf("failed to write meeting: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(reunioesDir, "2026-11-04-1on1-ada.md"), []byte("# 1:1 Ada"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(meetingsDir, "2026-11-04-1on1-ada.md"), []byte("# 1:1 Ada"), 0600); err != nil {
 		t.Fatalf("failed to write meeting: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(reunioesDir, "2026-11-03-past-meeting.md"), []byte("# Past Meeting"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(meetingsDir, "2026-11-03-past-meeting.md"), []byte("# Past Meeting"), 0600); err != nil {
 		t.Fatalf("failed to write meeting: %v", err)
 	}
 
@@ -158,15 +159,15 @@ func TestRunMorning_ScaffoldsDailyAndIsIdempotent(t *testing.T) {
 	if !strings.Contains(content, "date: 2026-11-04") {
 		t.Errorf("content missing 'date: 2026-11-04'")
 	}
-	if !strings.Contains(content, "tempo-A_Estrategico: 0") {
-		t.Errorf("content missing 'tempo-A_Estrategico: 0'")
+	if !strings.Contains(content, "time-A_Strategic: 0") {
+		t.Errorf("content missing 'time-A_Strategic: 0'")
 	}
 	if !strings.Contains(content, "tags: [daily]") && !strings.Contains(content, "- daily") {
 		t.Errorf("content missing 'tags: [daily]'")
 	}
 
 	// Handoff assertions
-	if !strings.Contains(content, "## 🤝 Handoff do Copiloto (Daneel ➔ Ada)") {
+	if !strings.Contains(content, "## 🤝 Copilot Handoff (Daneel ➔ Ada)") {
 		t.Errorf("content missing Handoff title with owner Ada")
 	}
 	if !strings.Contains(content, "3 WikiLinks healed into relative Markdown links") {
@@ -192,7 +193,7 @@ func TestRunMorning_ScaffoldsDailyAndIsIdempotent(t *testing.T) {
 	if !strings.Contains(content, "- [ ] Refactor telemetry module") {
 		t.Errorf("content missing P1 backlog item in focus section")
 	}
-	if !strings.Contains(content, "[sources/reunioes/2026-11-04-1on1-ada.md](../sources/reunioes/2026-11-04-1on1-ada.md)") {
+	if !strings.Contains(content, "[sources/meetings/2026-11-04-1on1-ada.md](../sources/meetings/2026-11-04-1on1-ada.md)") {
 		t.Errorf("content missing relative link to ingested meeting 1on1")
 	}
 
@@ -241,7 +242,7 @@ tags: [daily]
 		t.Fatalf("failed to read injected file: %v", err)
 	}
 	injectedContent := string(injectedBytes)
-	if !strings.Contains(injectedContent, "## 🤝 Handoff do Copiloto (Daneel ➔ Ada)") {
+	if !strings.Contains(injectedContent, "## 🤝 Copilot Handoff (Daneel ➔ Ada)") {
 		t.Errorf("pre-existing file missing injected Handoff block")
 	}
 	if !strings.Contains(injectedContent, "## 🎯 Existing User Notes") {
@@ -400,10 +401,13 @@ tags: [daily]
 
 func TestRunMorningWithOptions_CumulativeWindowAndWatermark(t *testing.T) {
 	tempVault := t.TempDir()
-	day1Time := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	day1Time := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -3).Add(9 * time.Hour)
+	day2Time := day1Time.Add(24 * time.Hour)
+	day1Str := day1Time.Format("2006-01-02")
+	day2Str := day2Time.Format("2006-01-02")
 
 	// 1. Morning 1 establishes watermark at day1Time
-	rep1, err := daily.RunMorningWithOptions(tempVault, "2026-11-24", &config.Config{
+	rep1, err := daily.RunMorningWithOptions(tempVault, day1Str, &config.Config{
 		Vault: config.VaultConfig{Owner: "Ada Lovelace"},
 	}, daily.MorningOptions{Now: day1Time})
 	if err != nil {
@@ -417,7 +421,7 @@ func TestRunMorningWithOptions_CumulativeWindowAndWatermark(t *testing.T) {
 	_ = dream.AppendHandoffEvent(tempVault, dream.HandoffEvent{
 		Kind:         dream.HandoffKindDreamCycle,
 		Timestamp:    day1Time.Add(3 * time.Hour).Format(time.RFC3339),
-		Date:         "2026-11-24",
+		Date:         day1Str,
 		FilesScanned: 50,
 		FixedLinks:   2,
 		BrokenLinks:  1,
@@ -426,7 +430,7 @@ func TestRunMorningWithOptions_CumulativeWindowAndWatermark(t *testing.T) {
 	_ = dream.AppendHandoffEvent(tempVault, dream.HandoffEvent{
 		Kind:           dream.HandoffKindEveningClosure,
 		Timestamp:      day1Time.Add(9 * time.Hour).Format(time.RFC3339),
-		Date:           "2026-11-24",
+		Date:           day1Str,
 		Summary:        "Evening wrap-up: closed 6.5h and wrote design note",
 		Actions:        []string{"Promoted architecture note"},
 		ResolvedAlerts: []string{"Stale calibration alert"},
@@ -434,16 +438,14 @@ func TestRunMorningWithOptions_CumulativeWindowAndWatermark(t *testing.T) {
 	_ = dream.AppendHandoffEvent(tempVault, dream.HandoffEvent{
 		Kind:         dream.HandoffKindDreamCycle,
 		Timestamp:    day1Time.Add(23 * time.Hour).Format(time.RFC3339),
-		Date:         "2026-11-25",
+		Date:         day2Str,
 		FilesScanned: 52,
 		FixedLinks:   1,
 		BrokenLinks:  0,
 	})
 
-	day2Time := day1Time.Add(24 * time.Hour)
-
-	// 3. Dry-run must return aggregated window WITHOUT writing daily/2026-11-25.md or advancing watermark
-	dryRep, err := daily.RunMorningWithOptions(tempVault, "2026-11-25", &config.Config{
+	// 3. Dry-run must return aggregated window WITHOUT writing day 2 daily or advancing watermark
+	dryRep, err := daily.RunMorningWithOptions(tempVault, day2Str, &config.Config{
 		Vault: config.VaultConfig{Owner: "Ada Lovelace"},
 	}, daily.MorningOptions{DryRun: true, Now: day2Time})
 	if err != nil {
@@ -458,12 +460,12 @@ func TestRunMorningWithOptions_CumulativeWindowAndWatermark(t *testing.T) {
 	if len(dryRep.Alerts) != 0 {
 		t.Errorf("expected stale alerts cleared in latest state, got %v", dryRep.Alerts)
 	}
-	if _, err := os.Stat(filepath.Join(tempVault, "daily", "2026-11-25.md")); !os.IsNotExist(err) {
-		t.Errorf("dry-run should not write daily/2026-11-25.md")
+	if _, err := os.Stat(filepath.Join(tempVault, "daily", day2Str+".md")); !os.IsNotExist(err) {
+		t.Errorf("dry-run should not write daily/%s.md", day2Str)
 	}
 
-	// 4. Actual Morning 2 run writes daily/2026-11-25.md with Window marker and advances watermark
-	rep2, err := daily.RunMorningWithOptions(tempVault, "2026-11-25", &config.Config{
+	// 4. Actual Morning 2 run writes day 2 daily with Window marker and advances watermark
+	rep2, err := daily.RunMorningWithOptions(tempVault, day2Str, &config.Config{
 		Vault: config.VaultConfig{Owner: "Ada Lovelace"},
 	}, daily.MorningOptions{Now: day2Time})
 	if err != nil {
@@ -472,13 +474,14 @@ func TestRunMorningWithOptions_CumulativeWindowAndWatermark(t *testing.T) {
 	if !rep2.Created {
 		t.Errorf("expected day 2 daily note to be created")
 	}
-	contentBytes, err := os.ReadFile(filepath.Join(tempVault, "daily", "2026-11-25.md"))
+	contentBytes, err := os.ReadFile(filepath.Join(tempVault, "daily", day2Str+".md"))
 	if err != nil {
 		t.Fatalf("read day 2 daily: %v", err)
 	}
 	content := string(contentBytes)
-	if !strings.Contains(content, "> **Window:** `2026-11-24T09:00:00Z` ➔ `2026-11-25T09:00:00Z`") {
-		t.Errorf("expected Window marker in day 2 handoff, got:\n%s", content)
+	wantWindow := fmt.Sprintf("> **Window:** `%s` ➔ `%s`", day1Time.Format(time.RFC3339), day2Time.Format(time.RFC3339))
+	if !strings.Contains(content, wantWindow) {
+		t.Errorf("expected Window marker %q in day 2 handoff, got:\n%s", wantWindow, content)
 	}
 	if !strings.Contains(content, "Evening wrap-up: closed 6.5h and wrote design note") {
 		t.Errorf("expected evening closure summary in day 2 handoff, got:\n%s", content)

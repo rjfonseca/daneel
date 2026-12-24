@@ -4,14 +4,14 @@ import * as path from 'path';
 
 test.use({ reducedMotion: 'reduce' });
 
-test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
-  test('Deve renderizar os controles de aresta, legenda estelar e aplicar os modos', async ({ page }) => {
+test.describe('Astrophysical Visualization and Edge Filtering', () => {
+  test('renders edge controls, stellar legend, and applies edge modes', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto('/');
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1000);
 
-    // 1. Abre menu de controles do HUD
+    // 1. Open HUD controls menu
     await page.locator('[data-testid="toggle-controls-btn"]').click();
     await page.waitForTimeout(400);
 
@@ -25,7 +25,7 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
     await expect(focusBtn).toBeVisible();
     await expect(allBtn).toBeVisible();
 
-    // Focus deve vir ativo por padrão (estética limpa estelar)
+    // Focus mode is active by default (clean stellar aesthetic)
     await expect(focusBtn).toHaveClass(/bg-indigo-600/);
 
     const diagnostics = await page.evaluate(() => {
@@ -34,13 +34,13 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
     });
     console.log('DIAGNOSTICS:', diagnostics);
 
-    // Captura screenshot da Galáxia com Focus ativado (visão limpa sem linhas confusas)
+    // Capture galaxy screenshot with Focus enabled
     const artifactDir = process.env.ARTIFACT_DIR || path.join(process.cwd(), 'test-results');
     await page.screenshot({ 
       path: path.join(artifactDir, 'stellar_galaxy_overview_lod.png') 
     });
 
-    // 2. Alterna para modo "Pontes"
+    // 2. Switch to "Bridges" mode
     await bridgesBtn.click();
     await expect(bridgesBtn).toHaveClass(/bg-indigo-600/);
     await page.waitForTimeout(1000);
@@ -49,18 +49,18 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
       path: path.join(artifactDir, 'stellar_galaxy_bridges_mode.png') 
     });
 
-    // 3. Verifica a Legenda do Espectro Astrofísico
+    // 3. Check astrophysical spectrum legend
     await page.getByText('Stellar spectrum help', { exact: true }).click();
     await expect(page.getByText('Star colors describe recency and connection mass.')).toBeVisible();
     await expect(page.getByText('Supermassive Quasar', { exact: true })).toBeVisible();
     await expect(page.getByText('Blue Giant (Class O/B)', { exact: true })).toBeVisible();
 
-    // 4. Retorna para o modo Auto
+    // 4. Return to Auto mode
     await autoBtn.click();
     await expect(autoBtn).toHaveClass(/bg-indigo-600/);
   });
 
-  test('Deve abrir uma nota e exibir o badge astrofísico correspondente no cabeçalho do drawer', async ({ page }) => {
+  test('opens a note and shows the corresponding astrophysical badge in the drawer header', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto('/');
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
@@ -68,7 +68,7 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
 
     const artifactDir = process.env.ARTIFACT_DIR || path.join(process.cwd(), 'test-results');
 
-    // Busca uma nota via Quick Search
+    // Search for a note via Quick Search
     await page.locator('[data-testid="quick-search-btn"]').click();
     await page.waitForTimeout(400);
 
@@ -76,13 +76,13 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
     await searchInput.fill('cache');
     await page.waitForTimeout(1000);
 
-    // Clica no primeiro resultado de nota
-    const firstOption = page.locator('[role="option"]').filter({ hasNotText: /NEBULA|NEBULOSA/ }).first();
+    // Click the first note result
+    const firstOption = page.locator('[role="option"]').filter({ hasNotText: /NEBULA/ }).first();
     await expect(firstOption).toBeVisible({ timeout: 5000 });
     await firstOption.click();
     await page.waitForTimeout(1500);
 
-    // Floating HUD card deve abrir com badge visível
+    // Floating HUD card must open with visible badge
     await expect(page.locator('[data-testid="floating-note-hud"]')).toBeVisible();
 
     await page.screenshot({ 
@@ -90,7 +90,7 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
     });
   });
 
-  test('Deve focar em um setor estelar e exibir as estrelas e arestas detalhadas do cluster', async ({ page }) => {
+  test('focuses a stellar sector and displays detailed cluster stars and edges', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto('/');
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
@@ -98,7 +98,7 @@ test.describe('Visualização Astrofísica e Filtragem de Arestas', () => {
 
     const artifactDir = process.env.ARTIFACT_DIR || path.join(process.cwd(), 'test-results');
 
-    // Foca um setor estelar via busca por nebulosa
+    // Focus a stellar sector via nebula search
     await page.locator('[data-testid="quick-search-btn"]').click();
     await page.waitForTimeout(400);
 

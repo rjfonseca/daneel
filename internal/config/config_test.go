@@ -476,8 +476,8 @@ func TestRoutinesConfig(t *testing.T) {
 	if routines.Driver != "systemd" {
 		t.Errorf("expected default driver 'systemd', got %q", routines.Driver)
 	}
-	if len(routines.Items) != 3 {
-		t.Fatalf("expected 3 default routines, got %d", len(routines.Items))
+	if len(routines.Items) != 4 {
+		t.Fatalf("expected 4 default routines, got %d", len(routines.Items))
 	}
 	if tidy, ok := routines.Items["tidy"]; !ok || !tidy.Enabled || tidy.Schedule != "hourly" {
 		t.Errorf("expected tidy routine configured, got %+v", tidy)
@@ -487,6 +487,9 @@ func TestRoutinesConfig(t *testing.T) {
 	}
 	if doc, ok := routines.Items["doctor"]; !ok || !doc.Enabled || doc.Schedule != "*-*-* 06:00:00" {
 		t.Errorf("expected doctor routine configured, got %+v", doc)
+	}
+	if emb, ok := routines.Items["embed"]; !ok || !emb.Enabled || emb.Schedule != "*/30 * * * *" {
+		t.Errorf("expected embed routine configured, got %+v", emb)
 	}
 
 	// Custom config test
@@ -954,6 +957,171 @@ func TestGetChatProfile_ExplicitAndSafeDefaults(t *testing.T) {
 		}
 		if loaded.Chat.Default != "" || len(loaded.Chat.Profiles) != 0 {
 			t.Errorf("expected empty Chat config when omitted in YAML, got %+v", loaded.Chat)
+		}
+	})
+}
+
+func TestEmbeddingsScopesAndDefaultEmbedRoutine(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	tempDir := t.TempDir()
+	cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+	yamlContent := `embeddings:
+  enabled: true
+  scopes:
+    - tech
+    - meta
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := LoadConfig(tempDir, cfgPath, false)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	scopes := loaded.GetEmbeddingScopes()
+	if len(scopes) != 2 || scopes[0] != "tech" || scopes[1] != "meta" {
+		t.Fatalf("expected scopes [tech meta], got %v", scopes)
+	}
+
+	// Empty config defaults to ["all"]
+	empty := &Config{}
+	defScopes := empty.GetEmbeddingScopes()
+	if len(defScopes) != 1 || defScopes[0] != "all" {
+		t.Fatalf("expected default scopes [all], got %v", defScopes)
+	}
+
+	// DefaultRoutinesConfig includes embed routine every 30m with --embed --embed-limit 500
+	routines := DefaultRoutinesConfig()
+	embedItem, ok := routines.Items["embed"]
+	if !ok {
+		t.Fatal("expected 'embed' routine in DefaultRoutinesConfig")
+	}
+	if !embedItem.Enabled || embedItem.Schedule != "*/30 * * * *" || embedItem.Command != "index" {
+		t.Fatalf("unexpected embed routine config: %+v", embedItem)
+	}
+}
+
+func TestJiraConfig_FlaggedAndAgingThreshold(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	tempDir := t.TempDir()
+	cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+	yamlContent := `harvester:
+  jira:
+    domain: example.atlassian.net
+    email: ada@example.com
+    flagged_field_id: customfield_10021
+    in_review_max_business_days: 3
+    queries:
+      - name: "Meus Tickets Ativos"
+        jql: "assignee = currentUser() AND statusCategory != Done"
+        target_dir: "sources/jira/meus-ativos"
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadConfig(tempDir, cfgPath, false)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if loaded.Harvester.Jira == nil || loaded.Harvester.Jira.FlaggedFieldID != "customfield_10021" {
+		t.Fatalf("expected flagged_field_id=customfield_10021, got %+v", loaded.Harvester.Jira)
+	}
+	if got := loaded.GetInReviewMaxBusinessDays(); got != 3 {
+		t.Fatalf("expected GetInReviewMaxBusinessDays()=3, got %d", got)
+	}
+
+	// Empty config defaults to 2 business days
+	empty := &Config{}
+	if got := empty.GetInReviewMaxBusinessDays(); got != 2 {
+		t.Fatalf("expected default GetInReviewMaxBusinessDays()=2, got %d", got)
+	}
+}
+
+func TestDefaultEmbeddingsConfig(t *testing.T) {
+	def := DefaultEmbeddingsConfig()
+	if !def.Enabled || def.Provider != "rembed" || def.Model != "intfloat/multilingual-e5-base" || !def.Int8 || def.QueryPrefix != "query: " || def.DocPrefix != "passage: " {
+		t.Fatalf("unexpected DefaultEmbeddingsConfig(): %+v", def)
+	}
+}
+
+func TestEmbeddingsConfig_PrefixOverrides(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+
+	t.Run("custom model without prefixes clears inherited prefixes", func(t *testing.T) {
+		tempDir := t.TempDir()
+		cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+		yamlContent := `embeddings:
+  enabled: true
+  model: intfloat/multilingual-e5-small
+  query_prefix: "query: "
+  doc_prefix: "passage: "
+`
+		if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadConfig(tempDir, cfgPath, false)
+		if err != nil {
+			t.Fatalf("LoadConfig failed: %v", err)
+		}
+		if loaded.Embeddings.QueryPrefix != "query: " || loaded.Embeddings.DocPrefix != "passage: " {
+			t.Fatalf("expected explicit e5 prefixes preserved, got query=%q doc=%q", loaded.Embeddings.QueryPrefix, loaded.Embeddings.DocPrefix)
+		}
+	})
+
+	t.Run("explicit empty prefixes override defaults", func(t *testing.T) {
+		tempDir := t.TempDir()
+		cfgPath := filepath.Join(tempDir, ".daneel.yaml")
+		yamlContent := `embeddings:
+  enabled: true
+  model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  query_prefix: ""
+  doc_prefix: ""
+`
+		if err := os.WriteFile(cfgPath, []byte(yamlContent), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadConfig(tempDir, cfgPath, false)
+		if err != nil {
+			t.Fatalf("LoadConfig failed: %v", err)
+		}
+		if loaded.Embeddings.QueryPrefix != "" || loaded.Embeddings.DocPrefix != "" {
+			t.Fatalf("expected empty prefixes preserved, got query=%q doc=%q", loaded.Embeddings.QueryPrefix, loaded.Embeddings.DocPrefix)
+		}
+	})
+
+	t.Run("switching model via helper clears default prefixes when omitted", func(t *testing.T) {
+		def := EmbeddingsConfig{
+			Enabled:     true,
+			Provider:    "rembed",
+			Model:       "intfloat/multilingual-e5-small",
+			QueryPrefix: "query: ",
+			DocPrefix:   "passage: ",
+		}
+		rawYAML := []byte("embeddings:\n  model: BAAI/bge-m3\n")
+		got := applyEmbeddingsYAML(def, rawYAML)
+		if got.Model != "BAAI/bge-m3" {
+			t.Fatalf("expected model BAAI/bge-m3, got %q", got.Model)
+		}
+		if got.QueryPrefix != "" || got.DocPrefix != "" {
+			t.Fatalf("expected omitted prefixes to clear on model switch, got query=%q doc=%q", got.QueryPrefix, got.DocPrefix)
+		}
+
+		// Explicit empty string clears even when model stays the same
+		clearYAML := []byte("embeddings:\n  query_prefix: \"\"\n  doc_prefix: \"\"\n")
+		gotCleared := applyEmbeddingsYAML(def, clearYAML)
+		if gotCleared.QueryPrefix != "" || gotCleared.DocPrefix != "" {
+			t.Fatalf("expected explicit empty prefixes to clear defaults, got query=%q doc=%q", gotCleared.QueryPrefix, gotCleared.DocPrefix)
+		}
+
+		// Omitting model and prefixes keeps defaults intact
+		keepYAML := []byte("embeddings:\n  int8: true\n")
+		gotKept := applyEmbeddingsYAML(def, keepYAML)
+		if gotKept.QueryPrefix != "query: " || gotKept.DocPrefix != "passage: " || !gotKept.Int8 {
+			t.Fatalf("expected defaults kept when model unchanged and prefixes omitted, got %+v", gotKept)
 		}
 	})
 }

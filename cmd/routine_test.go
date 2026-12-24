@@ -74,8 +74,8 @@ func TestRoutineCmd_ListAndStatus(t *testing.T) {
 		t.Fatalf("failed to unmarshal JSON output: %v, raw: %s", err, jsonBuf.String())
 	}
 
-	if len(statuses) != 3 {
-		t.Errorf("expected 3 routine statuses, got %d", len(statuses))
+	if len(statuses) != 4 {
+		t.Errorf("expected 4 routine statuses, got %d", len(statuses))
 	}
 }
 

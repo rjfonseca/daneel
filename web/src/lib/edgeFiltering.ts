@@ -1,19 +1,19 @@
 /**
- * Mecânica de Progressive Disclosure (LOD) e Filtragem de Arestas
+ * Progressive Disclosure (LOD) and Edge Filtering Mechanics
  *
- * Em grafos densos de conhecimento, dezenas de milhares de arestas sobrepostas criam
- * um "blob branco" impenetrável. Esta biblioteca aplica Nível de Detalhe (LOD) baseado
- * no zoom da câmera e relevância contextual:
+ * In dense knowledge graphs, tens of thousands of overlapping edges create an
+ * unreadable "white blob". This module applies zoom- and context-driven Level of
+ * Detail (LOD):
  *
- * 1. Overview (Câmera distante):
- *    - Oculta arestas internas de clusters (intra-cluster).
- *    - Exibe apenas filamentos tênues entre super-hubs ou pontes maiores.
- * 2. Intermediate (Zoom médio):
- *    - Revela arestas do setor focado ou com opacidade reduzida.
- * 3. Deep Zoom (Mergulho profundo):
- *    - Revela topologia completa com alta nitidez.
- * 4. Foco / Hover:
- *    - Ao interagir com qualquer nó, sua constelação acende em neon violeta vibrante.
+ * 1. Overview (Distant camera):
+ *    - Hides intra-cluster edges.
+ *    - Shows only faint filaments between super-hubs or major bridges.
+ * 2. Intermediate (Medium zoom):
+ *    - Reveals edges for the focused sector or at reduced opacity.
+ * 3. Deep Zoom:
+ *    - Reveals the full topology with crisp clarity.
+ * 4. Focus / Hover:
+ *    - Highlights the interacting node's connected filaments.
  */
 
 export type EdgeVisibilityMode = 'auto' | 'bridges' | 'focus' | 'all';
@@ -49,7 +49,7 @@ export interface ReducedEdgeAttributes {
 }
 
 /**
- * Calcula os atributos visuais de uma aresta com base no contexto atual de visualização.
+ * Computes visual edge attributes based on the current visualization context.
  */
 export function computeEdgeDisplay(
   data: EdgeData,
@@ -57,7 +57,7 @@ export function computeEdgeDisplay(
   target: string,
   ctx: EdgeFilterContext
 ): ReducedEdgeAttributes {
-  // Arestas de força centrípeta (âncoras invisíveis de ForceAtlas2) nunca são renderizadas
+  // Centripetal force edges (invisible ForceAtlas2 anchors) are never rendered
   if (data.originalHidden === true || source.startsWith('__CAT_') || target.startsWith('__CAT_')) {
     return {
       hidden: true,
@@ -74,11 +74,11 @@ export function computeEdgeDisplay(
     ctx.selectedNodeId && (source === ctx.selectedNodeId || target === ctx.selectedNodeId)
   );
 
-  // 1. Destaque por Hover / Seleção (Filamentos estelares ultrafinos e sutis)
+  // 1. Hover / Selection Highlight (ultra-thin stellar filaments)
   if (isConnectedToHover || isConnectedToSelect) {
     return {
       hidden: false,
-      color: 'rgba(186, 230, 253, 0.40)', // Filamentos estelares ciano/branco ultrafinos
+      color: 'rgba(186, 230, 253, 0.40)', // Ultra-thin cyan/white stellar filaments
       size: 0.25,
       zIndex: 10,
     };
@@ -90,7 +90,7 @@ export function computeEdgeDisplay(
   const tDeg = Number(data.targetDegree) || 0;
   const isMajorBridge = isCross && (sDeg >= 10 || tDeg >= 10);
 
-  // 2. Modo: Apenas Pontes Inter-Cluster
+  // 2. Mode: Inter-Cluster Bridges Only
   if (ctx.mode === 'bridges') {
     if (isCross) {
       return {
@@ -108,7 +108,7 @@ export function computeEdgeDisplay(
     };
   }
 
-  // 3. Modo: Foco Estrito no Setor Ativo
+  // 3. Mode: Strict Focus on Active Sector
   if (ctx.mode === 'focus') {
     if (ctx.focusedCategory) {
       const cleanFocused = ctx.focusedCategory.replace('__SECTOR_', '').replace('__CAT_', '').toLowerCase();
@@ -138,7 +138,7 @@ export function computeEdgeDisplay(
     };
   }
 
-  // 4. Modo: Todas as Arestas
+  // 4. Mode: All Edges
   if (ctx.mode === 'all') {
     return {
       hidden: false,
@@ -148,10 +148,10 @@ export function computeEdgeDisplay(
     };
   }
 
-  // 5. Modo 'auto' (Progressive Disclosure por Zoom / LOD)
-  // Overview / Vista Cósmica Panorâmica (ratio >= 0.65)
+  // 5. Mode 'auto' (Zoom-driven Progressive Disclosure / LOD)
+  // Overview / Panoramic Cosmic View (ratio >= 0.65)
   if (ratio >= 0.65) {
-    // No overview, exibe apenas os filamentos cósmicos entre super-hubs ativos
+    // Show only major filaments between active super-hubs in overview
     if (isMajorBridge) {
       return {
         hidden: false,
@@ -160,7 +160,7 @@ export function computeEdgeDisplay(
         zIndex: 1,
       };
     }
-    // Todas as outras arestas ocultas no overview para eliminar 100% o white blob
+    // Hide all other edges in overview to prevent the white blob
     return {
       hidden: true,
       color: 'rgba(0,0,0,0)',
@@ -169,7 +169,7 @@ export function computeEdgeDisplay(
     };
   }
 
-  // Zoom Intermediário (0.35 <= ratio < 0.65)
+  // Intermediate Zoom (0.35 <= ratio < 0.65)
   if (ratio >= 0.35) {
     if (ctx.focusedCategory) {
       const inFocused =
@@ -211,7 +211,7 @@ export function computeEdgeDisplay(
 }
 
 /**
- * Cria o redutor de arestas para passar às opções do Sigma
+ * Creates the edgeReducer function to pass to Sigma options.
  */
 export function createEdgeReducer(
   arg1: ((edge: string) => { source: string; target: string } | undefined) | (() => EdgeFilterContext),

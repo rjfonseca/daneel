@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { saveLayout, loadLayout, CACHE_KEY } from '../src/lib/layoutCache';
 
-describe('Feature: Otimização de Load (Cache de Coordenadas)', () => {
+describe('Feature: Load Optimization (Coordinate Cache)', () => {
   it('Should save and retrieve node positions from localStorage', () => {
     const mockPositions = { 'node1': { x: 10, y: 20 }, 'node2': { x: -5, y: 15 } };
     

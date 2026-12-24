@@ -33,6 +33,33 @@ type CategoryConfig struct {
 	Desc  string `yaml:"desc" json:"desc"`
 }
 
+// VaultPathsConfig defines optional vault-relative overrides for standard folders and canonical notes.
+type VaultPathsConfig struct {
+	Daily            string `yaml:"daily,omitempty" json:"daily,omitempty"`
+	Inbox            string `yaml:"inbox,omitempty" json:"inbox,omitempty"`
+	Sessions         string `yaml:"sessions,omitempty" json:"sessions,omitempty"`
+	Sources          string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Skills           string `yaml:"skills,omitempty" json:"skills,omitempty"`
+	SkillProposals   string `yaml:"skill_proposals,omitempty" json:"skill_proposals,omitempty"`
+	People           string `yaml:"people,omitempty" json:"people,omitempty"`
+	Systems          string `yaml:"systems,omitempty" json:"systems,omitempty"`
+	SystemsMOC       string `yaml:"systems_moc,omitempty" json:"systems_moc,omitempty"`
+	Syntheses        string `yaml:"syntheses,omitempty" json:"syntheses,omitempty"`
+	Processes        string `yaml:"processes,omitempty" json:"processes,omitempty"`
+	ActiveTicketsMOC string `yaml:"active_tickets_moc,omitempty" json:"active_tickets_moc,omitempty"`
+	Organization     string `yaml:"organization,omitempty" json:"organization,omitempty"`
+	WorkspaceMOC     string `yaml:"workspace_moc,omitempty" json:"workspace_moc,omitempty"`
+	Career           string `yaml:"career,omitempty" json:"career,omitempty"`
+	Evaluations      string `yaml:"evaluations,omitempty" json:"evaluations,omitempty"`
+	WeeklySummary    string `yaml:"weekly_summary,omitempty" json:"weekly_summary,omitempty"`
+	Meetings         string `yaml:"meetings,omitempty" json:"meetings,omitempty"`
+	Guides           string `yaml:"guides,omitempty" json:"guides,omitempty"`
+	EvolutionLog     string `yaml:"evolution_log,omitempty" json:"evolution_log,omitempty"`
+	LearningsGuide   string `yaml:"learnings_guide,omitempty" json:"learnings_guide,omitempty"`
+	MetricsDashboard string `yaml:"metrics_dashboard,omitempty" json:"metrics_dashboard,omitempty"`
+	MasterMOC        string `yaml:"master_moc,omitempty" json:"master_moc,omitempty"`
+}
+
 // VaultConfig defines core vault identity, categories, and indexed folders.
 type VaultConfig struct {
 	Title       string           `yaml:"title,omitempty" json:"title,omitempty"`
@@ -41,6 +68,7 @@ type VaultConfig struct {
 	Squad       string           `yaml:"squad,omitempty" json:"squad,omitempty"`
 	IndexedDirs []string         `yaml:"indexed_dirs,omitempty" json:"indexed_dirs,omitempty"`
 	Categories  []CategoryConfig `yaml:"categories,omitempty" json:"categories,omitempty"`
+	Paths       VaultPathsConfig `yaml:"paths,omitempty" json:"paths,omitempty"`
 }
 
 // WorkspaceConfig defines local code directories and git parameters.
@@ -141,9 +169,19 @@ type JiraQuery struct { //nolint:revive
 }
 
 type JiraConfig struct { //nolint:revive
-	Domain  string      `yaml:"domain,omitempty" json:"domain,omitempty"`
-	Email   string      `yaml:"email,omitempty" json:"email,omitempty"`
-	Queries []JiraQuery `yaml:"queries,omitempty" json:"queries,omitempty"`
+	Domain                  string      `yaml:"domain,omitempty" json:"domain,omitempty"`
+	Email                   string      `yaml:"email,omitempty" json:"email,omitempty"`
+	FlaggedFieldID          string      `yaml:"flagged_field_id,omitempty" json:"flagged_field_id,omitempty"`
+	InReviewMaxBusinessDays int         `yaml:"in_review_max_business_days,omitempty" json:"in_review_max_business_days,omitempty"`
+	Queries                 []JiraQuery `yaml:"queries,omitempty" json:"queries,omitempty"`
+}
+
+// GetInReviewMaxBusinessDays returns the configured business-day threshold for stale In Review alerts (default: 2).
+func (c *Config) GetInReviewMaxBusinessDays() int {
+	if c != nil && c.Harvester.Jira != nil && c.Harvester.Jira.InReviewMaxBusinessDays > 0 {
+		return c.Harvester.Jira.InReviewMaxBusinessDays
+	}
+	return 2
 }
 
 type HarvestTarget struct { //nolint:revive
@@ -268,22 +306,92 @@ func DefaultMCPConfig() MCPConfig {
 
 // EmbeddingsConfig defines local pure-Go vector embedding settings for hybrid RAG.
 type EmbeddingsConfig struct {
-	Enabled     bool   `yaml:"enabled" json:"enabled"`
-	Provider    string `yaml:"provider,omitempty" json:"provider,omitempty"`
-	Model       string `yaml:"model,omitempty" json:"model,omitempty"`
-	Int8        bool   `yaml:"int8,omitempty" json:"int8,omitempty"`
-	QueryPrefix string `yaml:"query_prefix,omitempty" json:"query_prefix,omitempty"`
-	DocPrefix   string `yaml:"doc_prefix,omitempty" json:"doc_prefix,omitempty"`
+	Enabled     bool     `yaml:"enabled" json:"enabled"`
+	Provider    string   `yaml:"provider,omitempty" json:"provider,omitempty"`
+	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
+	Int8        bool     `yaml:"int8,omitempty" json:"int8,omitempty"`
+	QueryPrefix string   `yaml:"query_prefix,omitempty" json:"query_prefix,omitempty"`
+	DocPrefix   string   `yaml:"doc_prefix,omitempty" json:"doc_prefix,omitempty"`
+	Scopes      []string `yaml:"scopes,omitempty" json:"scopes,omitempty"`
+}
+
+// GetEmbeddingScopes returns configured embedding scopes, defaulting to ["all"].
+func (c *Config) GetEmbeddingScopes() []string {
+	if c == nil || len(c.Embeddings.Scopes) == 0 {
+		return []string{"all"}
+	}
+	out := make([]string, 0, len(c.Embeddings.Scopes))
+	for _, s := range c.Embeddings.Scopes {
+		trimmed := strings.TrimSpace(s)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"all"}
+	}
+	return out
 }
 
 // DefaultEmbeddingsConfig returns default pure-Go embedding settings.
 func DefaultEmbeddingsConfig() EmbeddingsConfig {
 	return EmbeddingsConfig{
-		Enabled:  true,
-		Provider: "rembed",
-		Model:    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-		Int8:     false,
+		Enabled:     true,
+		Provider:    "rembed",
+		Model:       "intfloat/multilingual-e5-base",
+		Int8:        true,
+		QueryPrefix: "query: ",
+		DocPrefix:   "passage: ",
 	}
+}
+
+// applyEmbeddingsYAML overlays YAML embeddings settings onto base using pointer
+// fields for prefixes so explicit empty strings override defaults and switching
+// models without specifying prefixes clears stale prefixes from base.
+func applyEmbeddingsYAML(base EmbeddingsConfig, data []byte) EmbeddingsConfig {
+	var rawEmb struct {
+		Embeddings *struct {
+			Enabled     *bool    `yaml:"enabled"`
+			Provider    string   `yaml:"provider"`
+			Model       string   `yaml:"model"`
+			Int8        *bool    `yaml:"int8"`
+			QueryPrefix *string  `yaml:"query_prefix"`
+			DocPrefix   *string  `yaml:"doc_prefix"`
+			Scopes      []string `yaml:"scopes"`
+		} `yaml:"embeddings"`
+	}
+	if err := yaml.Unmarshal(data, &rawEmb); err != nil || rawEmb.Embeddings == nil {
+		return base
+	}
+	re := rawEmb.Embeddings
+	if re.Enabled != nil {
+		base.Enabled = *re.Enabled
+	}
+	if re.Provider != "" {
+		base.Provider = re.Provider
+	}
+	if re.Model != "" && re.Model != base.Model {
+		base.Model = re.Model
+		if re.QueryPrefix == nil {
+			base.QueryPrefix = ""
+		}
+		if re.DocPrefix == nil {
+			base.DocPrefix = ""
+		}
+	}
+	if re.Int8 != nil {
+		base.Int8 = *re.Int8
+	}
+	if re.QueryPrefix != nil {
+		base.QueryPrefix = *re.QueryPrefix
+	}
+	if re.DocPrefix != nil {
+		base.DocPrefix = *re.DocPrefix
+	}
+	if len(re.Scopes) > 0 {
+		base.Scopes = re.Scopes
+	}
+	return base
 }
 
 // EvaluationConfig defines rules for generating performance review dossiers.
@@ -304,9 +412,26 @@ type TuiTabsConfig struct {
 	Telemetry string `yaml:"telemetry,omitempty" json:"telemetry,omitempty"`
 }
 
+// DefaultTuiBridgeAddr is the default localhost bind address for the TUI MCP bridge.
+const DefaultTuiBridgeAddr = "127.0.0.1:43210"
+
 // TuiConfig defines the TUI customization.
 type TuiConfig struct {
-	Tabs TuiTabsConfig `yaml:"tabs,omitempty" json:"tabs,omitempty"`
+	BridgeAddr string        `yaml:"bridge_addr,omitempty" json:"bridge_addr,omitempty"`
+	Tabs       TuiTabsConfig `yaml:"tabs,omitempty" json:"tabs,omitempty"`
+}
+
+// GetTuiBridgeAddr returns the resolved TUI bridge address (env override -> config -> default).
+func (c *Config) GetTuiBridgeAddr() string {
+	if env := strings.TrimSpace(os.Getenv("DANEEL_TUI_BRIDGE_ADDR")); env != "" {
+		return env
+	}
+	if c != nil {
+		if addr := strings.TrimSpace(c.Tui.BridgeAddr); addr != "" {
+			return addr
+		}
+	}
+	return DefaultTuiBridgeAddr
 }
 
 // PinnedAnchorConfig defines an anchored note in the hotbar.
@@ -439,21 +564,21 @@ func GlobalConfigFile() string {
 // DefaultCategories returns the standard OKF knowledge categories.
 func DefaultCategories() []CategoryConfig {
 	return []CategoryConfig{
-		{ID: "arquitetura", Title: "Software Architecture", Desc: "C4 model, DDD, hexagonal architecture, microservices, sagas, caching, and resilience"},
-		{ID: "dados", Title: "Data & Messaging", Desc: "Elasticsearch, sharding, CDC, Apache Beam, Protobuf, CBOR, and gRPC"},
-		{ID: "engenharia", Title: "Software Engineering", Desc: "Clean Code, SOLID, 12-Factor App, design patterns, and technical debt"},
-		{ID: "ferramentas", Title: "Tooling & Productivity", Desc: "Neovim, Emacs, Tmux, Git, CLI Tools, Taskfile, and Mise"},
+		{ID: "architecture", Title: "Software Architecture", Desc: "C4 model, DDD, hexagonal architecture, microservices, sagas, caching, and resilience"},
+		{ID: "data", Title: "Data & Messaging", Desc: "Elasticsearch, sharding, CDC, Apache Beam, Protobuf, CBOR, and gRPC"},
+		{ID: "engineering", Title: "Software Engineering", Desc: "Clean Code, SOLID, 12-Factor App, design patterns, and technical debt"},
+		{ID: "tools", Title: "Tooling & Productivity", Desc: "Neovim, Emacs, Tmux, Git, CLI Tools, Taskfile, and Mise"},
 		{ID: "go", Title: "Golang", Desc: "Runtime, memory arenas, struct padding, profiling, SDK facade, and concurrency"},
-		{ID: "ia", Title: "Artificial Intelligence", Desc: "RAG, LLMs, autonomous agents, MCP, prompts, SPDD, and workflows"},
+		{ID: "ai", Title: "Artificial Intelligence", Desc: "RAG, LLMs, autonomous agents, MCP, prompts, SPDD, and workflows"},
 		{ID: "infra", Title: "Infrastructure & SRE", Desc: "Kubernetes, KEDA, Docker, Linux, SystemD, BTRFS, and Terraform"},
-		{ID: "linguagens", Title: "Programming Languages", Desc: "Rust, Bash, Lua, Haskell, Scala, Java, Clojure, and PHP"},
-		{ID: "observabilidade", Title: "Observability", Desc: "OpenTelemetry, Prometheus, distributed tracing, and 4 Key Metrics"},
-		{ID: "organizacao", Title: "Organization & Tribes", Desc: "Squad topologies, engineering epics, and company initiatives"},
-		{ID: "pessoas", Title: "People & Network", Desc: "1:1s history, mentorships, peer relationships, and team profiles"},
-		{ID: "carreira", Title: "Career & Leadership", Desc: "Staff engineering, goals, evaluations, career frameworks, and personal growth"},
-		{ID: "processos", Title: "Processes & Methodologies", Desc: "RFCs, PRDs, code reviews, agile methodologies, and GTD"}, //nolint:misspell // canonical Portuguese vault category
-		{ID: "seguranca", Title: "Security & Networking", Desc: "Real IP rate limiting, SSL/TLS, SPIFFE, SSH Agent, and CVE management"},
-		{ID: "sistemas", Title: "Systems & Services", Desc: "Local repositories, API catalogs, and microservices"},
+		{ID: "languages", Title: "Programming Languages", Desc: "Rust, Bash, Lua, Haskell, Scala, Java, Clojure, and PHP"},
+		{ID: "observability", Title: "Observability", Desc: "OpenTelemetry, Prometheus, distributed tracing, and 4 Key Metrics"},
+		{ID: "organization", Title: "Organization & Tribes", Desc: "Squad topologies, engineering epics, and company initiatives"},
+		{ID: "people", Title: "People & Network", Desc: "1:1s history, mentorships, peer relationships, and team profiles"},
+		{ID: "career", Title: "Career & Leadership", Desc: "Staff engineering, goals, evaluations, career frameworks, and personal growth"},
+		{ID: "processes", Title: "Processes & Methodologies", Desc: "RFCs, PRDs, code reviews, agile methodologies, and GTD"},
+		{ID: "security", Title: "Security & Networking", Desc: "Real IP rate limiting, SSL/TLS, SPIFFE, SSH Agent, and CVE management"},
+		{ID: "systems", Title: "Systems & Services", Desc: "Local repositories, API catalogs, and microservices"},
 	}
 }
 
@@ -461,14 +586,14 @@ func DefaultCategories() []CategoryConfig {
 func DefaultTaxonomyArchetypes() []ArchetypeConfig {
 	return []ArchetypeConfig{
 		{
-			ID:          "A_Estrategico",
+			ID:          "A_Strategic",
 			Name:        "Strategic & Architecture",
 			Description: "Technical vision, RFCs, product strategy, and long-term initiatives",
 			Keywords:    []string{"rfc", "arquitetura", "architecture", "visao", "vision", "longo prazo", "long-term", "estrategia", "strategy", "plataforma", "platform"},
 			TargetMin:   30.0,
 		},
 		{
-			ID:          "B_ImpactoLocal",
+			ID:          "B_LocalImpact",
 			Name:        "Local Impact & Execution",
 			Description: "Bug fixes, PRs, refactors, SDKs, PoCs, and direct team support",
 			Keywords:    []string{"fix", "bug", "pentest", "rate limit", "sdk", "mr", "pr", "poc", "refactor"},
@@ -495,13 +620,13 @@ func DefaultTaxonomyArchetypes() []ArchetypeConfig {
 func DefaultRadarItems() []RadarItem {
 	return []RadarItem{
 		{
-			Name:        "Plataforma de Agentes",
+			Name:        "Agent Platform",
 			Type:        "business",
 			Description: "Autonomous agents and engineering copilots platform via MCP",
 			Keywords:    []string{"agentes", "agents", "mcp", "jarvis", "daneel", "llm platform"},
 		},
 		{
-			Name:        "Dívida Técnica & Fricção",
+			Name:        "Technical Debt & Friction",
 			Type:        "friction",
 			Description: "Early detection of operational bottlenecks, defects, and security issues",
 			Keywords:    []string{"pentest", "rate limit", "resiliencia", "resilience", "ofensores", "cve", "seguranca", "security", "incidente", "incident", "bug", "bloqueio", "blocker"},
@@ -740,6 +865,13 @@ func DefaultRoutinesConfig() RoutinesConfig {
 				Schedule:    "*-*-* 06:00:00",
 				Command:     "doctor",
 				Description: "Daily vault health audit and OKF compliance check",
+			},
+			"embed": {
+				Enabled:     true,
+				Schedule:    "*/30 * * * *",
+				Command:     "index",
+				Args:        []string{"--embed", "--embed-limit", "500"},
+				Description: "Incremental background vector embedding convergence (curated vault first, then sources)",
 			},
 		},
 	}
@@ -1367,36 +1499,7 @@ func LoadConfig(customVaultPath string, customConfigPath string, forceGlobal boo
 				if fileCfg.MCP.DefaultFormat != "" {
 					cfg.MCP = fileCfg.MCP
 				}
-				var rawEmb struct {
-					Embeddings *struct {
-						Enabled     *bool  `yaml:"enabled"`
-						Provider    string `yaml:"provider"`
-						Model       string `yaml:"model"`
-						Int8        *bool  `yaml:"int8"`
-						QueryPrefix string `yaml:"query_prefix"`
-						DocPrefix   string `yaml:"doc_prefix"`
-					} `yaml:"embeddings"`
-				}
-				if err := yaml.Unmarshal(data, &rawEmb); err == nil && rawEmb.Embeddings != nil {
-					if rawEmb.Embeddings.Enabled != nil {
-						cfg.Embeddings.Enabled = *rawEmb.Embeddings.Enabled
-					}
-					if rawEmb.Embeddings.Provider != "" {
-						cfg.Embeddings.Provider = rawEmb.Embeddings.Provider
-					}
-					if rawEmb.Embeddings.Model != "" {
-						cfg.Embeddings.Model = rawEmb.Embeddings.Model
-					}
-					if rawEmb.Embeddings.Int8 != nil {
-						cfg.Embeddings.Int8 = *rawEmb.Embeddings.Int8
-					}
-					if rawEmb.Embeddings.QueryPrefix != "" {
-						cfg.Embeddings.QueryPrefix = rawEmb.Embeddings.QueryPrefix
-					}
-					if rawEmb.Embeddings.DocPrefix != "" {
-						cfg.Embeddings.DocPrefix = rawEmb.Embeddings.DocPrefix
-					}
-				}
+				cfg.Embeddings = applyEmbeddingsYAML(cfg.Embeddings, data)
 				if len(fileCfg.LegacyAssistant.Profiles) > 0 || fileCfg.LegacyAssistant.Default != "" {
 					cfg.LegacyAssistant = fileCfg.LegacyAssistant
 				}

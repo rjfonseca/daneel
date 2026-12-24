@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/safefile"
 )
 
@@ -43,30 +44,34 @@ type IngestReport struct {
 
 // Processor coordinates parsing, people indexing, and OKF archiving of meeting notes.
 type Processor struct {
-	vaultRoot    string
-	inboxDir     string
-	sourcesDir   string
-	peopleDir    string
-	dailyDir     string
-	peopleLookup map[string]string // normalized variant -> slug
-	peopleNames  map[string]string // slug -> full name
+	vaultRoot         string
+	inboxDir          string
+	sourcesDir        string
+	sourcesRel        string
+	peopleDir         string
+	peopleRel         string
+	dailyDir          string
+	peopleLookup      map[string]string // normalized variant -> slug
+	peopleEmailLookup map[string]string // lowercased email -> slug
+	peopleNames       map[string]string // slug -> full name
 }
 
 // NewProcessor creates a new meeting processor instance.
 func NewProcessor(vaultRoot string) *Processor {
-	peopleDir := filepath.Join(vaultRoot, "notes", "pessoas")
-	if _, err := os.Stat(peopleDir); os.IsNotExist(err) {
-		peopleDir = filepath.Join(vaultRoot, "meta", "pessoas")
-	}
+	peopleRel := config.PeopleDir(vaultRoot)
+	sourcesRel := config.MeetingsDir(vaultRoot)
 
 	p := &Processor{
-		vaultRoot:    vaultRoot,
-		inboxDir:     filepath.Join(vaultRoot, "inbox"),
-		sourcesDir:   filepath.Join(vaultRoot, "sources", "reunioes"),
-		peopleDir:    peopleDir,
-		dailyDir:     filepath.Join(vaultRoot, "daily"),
-		peopleLookup: make(map[string]string),
-		peopleNames:  make(map[string]string),
+		vaultRoot:         vaultRoot,
+		inboxDir:          filepath.Join(vaultRoot, filepath.FromSlash(config.InboxDir(vaultRoot))),
+		sourcesDir:        filepath.Join(vaultRoot, filepath.FromSlash(sourcesRel)),
+		sourcesRel:        sourcesRel,
+		peopleDir:         filepath.Join(vaultRoot, filepath.FromSlash(peopleRel)),
+		peopleRel:         peopleRel,
+		dailyDir:          filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot))),
+		peopleLookup:      make(map[string]string),
+		peopleEmailLookup: make(map[string]string),
+		peopleNames:       make(map[string]string),
 	}
 	p.loadPeople()
 	return p
@@ -83,7 +88,7 @@ func (p *Processor) loadPeople() {
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || entry.Name() == "moc-pessoas.md" {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || config.IsPeopleMOC(entry.Name()) {
 			continue
 		}
 
@@ -112,6 +117,14 @@ func (p *Processor) loadPeople() {
 				if al != "" {
 					p.addLookup(al, slug)
 				}
+			}
+		}
+
+		// Parse email from frontmatter
+		if m := regexp.MustCompile(`(?m)^email:\s*["']?([^\s"']+@[^\s"']+)["']?\s*$`).FindStringSubmatch(content); len(m) > 1 {
+			em := strings.ToLower(strings.TrimSpace(m[1]))
+			if em != "" && p.peopleEmailLookup[em] == "" {
+				p.peopleEmailLookup[em] = slug
 			}
 		}
 	}
@@ -164,7 +177,9 @@ func (p *Processor) ProcessInbox(deleteOriginal bool) (*IngestReport, error) {
 		}
 
 		nameLower := strings.ToLower(entry.Name())
-		if strings.Contains(nameLower, "gemini") || strings.Contains(nameLower, "reunião") ||
+		if strings.Contains(nameLower, "gemini") || strings.Contains(nameLower, "meeting") ||
+			strings.Contains(nameLower, "transcript") || strings.Contains(nameLower, "notes") ||
+			strings.Contains(nameLower, "sync") || strings.Contains(nameLower, "reunião") ||
 			strings.Contains(nameLower, "reuniao") || strings.Contains(nameLower, "transcrição") ||
 			strings.Contains(nameLower, "1:1") || strings.Contains(nameLower, "1-1") ||
 			strings.Contains(nameLower, "alinhamento") || strings.Contains(nameLower, "anotações") {
@@ -233,6 +248,97 @@ func (p *Processor) ProcessFile(filePath string) (*MeetingNote, error) {
 	return p.parseAndArchive(filepath.Base(filePath), string(data))
 }
 
+var (
+	reAttendeeToken   = regexp.MustCompile(`\[([^\]]+)\]\(mailto:([^)]+)\)|([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ][a-záéíóúâêîôûãõç]+(?:\s+[A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ][a-záéíóúâêîôûãõç]+)+)`)
+	reAttendeePrefix  = regexp.MustCompile(`(?i)^(?:convidados?|participantes?|participants?|attendees?)\s*:?\s*`) //nolint:misspell // Portuguese header
+	reActionCheckPref = regexp.MustCompile(`^(?:\[[ xX]\]\s*)`)
+	reBotWord         = regexp.MustCompile(`\bbot\b`)
+	reAlphaWord       = regexp.MustCompile(`^[A-Za-zÀ-ÖØ-öø-ÿ'-]+$`)
+)
+
+func isGeminiFooterLine(line string) bool {
+	lower := strings.ToLower(strings.TrimSpace(line))
+	if lower == "" {
+		return false
+	}
+	markers := []string{
+		"você deve conferir as informações das anotações do gemini",
+		"voce deve conferir as informacoes das anotacoes do gemini",
+		"check gemini notes for accuracy",
+		"review gemini notes",
+		"o gemini pode cometer erros",
+		"gemini can make mistakes",
+		"envie feedback sobre as anotações",
+		"dê feedback sobre as anotações",
+		"de feedback sobre as anotacoes",
+		"feedback about these notes",
+	}
+	for _, m := range markers {
+		if strings.Contains(lower, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func isValidPersonCandidate(rawName, email string) bool {
+	name := strings.TrimSpace(rawName)
+	lowerName := strings.ToLower(name)
+	lowerEmail := strings.ToLower(strings.TrimSpace(email))
+
+	if name == "" || strings.Contains(name, "@") || strings.Contains(name, "~~") {
+		return false
+	}
+	if strings.Contains(lowerEmail, "resource.calendar.google.com") {
+		return false
+	}
+
+	blockedTokens := []string{
+		"gemini", "notetaker", "fathom", "fireflies", "otter", "avoma",
+		"read.ai", "gong", "noreply", "no-reply",
+		"squad", "equipe", "team", "grupo", "group", "tribo", "tribe",
+		"guild", "chapter", "comite", "comitê", "committee",
+		"all-", "eng-", "dev-", "ops-", "tech-", "everyone", "todos",
+		"sala ", "sala-", "room ", "room-", "calendar", "meet ",
+	}
+	for _, tok := range blockedTokens {
+		if strings.Contains(lowerName, tok) || (lowerEmail != "" && strings.Contains(lowerEmail, tok)) {
+			return false
+		}
+	}
+	if reBotWord.MatchString(lowerName) || (lowerEmail != "" && reBotWord.MatchString(lowerEmail)) {
+		return false
+	}
+
+	words := strings.Fields(name)
+	alphaWords := 0
+	for _, w := range words {
+		if reAlphaWord.MatchString(w) {
+			alphaWords++
+		}
+	}
+	return alphaWords >= 2
+}
+
+func (p *Processor) resolveAttendee(rawName, email string) (display string, link string, dedupKey string, ok bool) {
+	if email != "" {
+		if slug, found := p.peopleEmailLookup[strings.ToLower(strings.TrimSpace(email))]; found {
+			fullName := p.peopleNames[slug]
+			return fullName, fmt.Sprintf("[%s](../../%s/%s.md)", fullName, p.peopleRel, slug), "slug:" + slug, true
+		}
+	}
+	cleanName := strings.TrimSpace(rawName)
+	if cleanName != "" && !strings.Contains(cleanName, "~~") && !strings.Contains(cleanName, "@") {
+		if slug, fullName := p.findPerson(cleanName); slug != "" {
+			return fullName, fmt.Sprintf("[%s](../../%s/%s.md)", fullName, p.peopleRel, slug), "slug:" + slug, true
+		}
+	}
+	if !isValidPersonCandidate(cleanName, email) {
+		return "", "", "", false
+	}
+	return cleanName, cleanName, "name:" + normalizeString(cleanName), true
+}
+
 func (p *Processor) parseAndArchive(filename string, rawContent string) (*MeetingNote, error) {
 	// Extract Date
 	dateStr := time.Now().Format("2006-01-02")
@@ -246,10 +352,10 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 	// Clean Title
 	title := strings.TrimSuffix(filename, ".md")
 	title = regexp.MustCompile(`\s*-\s*\d{4}[-_]\d{2}[-_]\d{2}.*$`).ReplaceAllString(title, "")
-	title = regexp.MustCompile(`\s*-\s*Anotações do Gemini.*$`).ReplaceAllString(title, "")
+	title = regexp.MustCompile(`\s*-\s*(?:Anotações do Gemini|Notes by Gemini).*$`).ReplaceAllString(title, "")
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = "Reunião de Alinhamento"
+		title = "Alignment Meeting"
 	}
 
 	slug := slugify(title)
@@ -260,87 +366,98 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 	var summaryLines []string
 	var actionItems []string
 
+	seenParticipants := make(map[string]bool)
+	seenSummary := make(map[string]bool)
+	seenActions := make(map[string]bool)
+
+	consumeAttendees := func(raw string) {
+		for _, match := range reAttendeeToken.FindAllStringSubmatch(raw, -1) {
+			label := strings.TrimSpace(match[1])
+			email := strings.TrimSpace(match[2])
+			if label == "" {
+				label = strings.TrimSpace(match[3])
+			}
+			display, link, key, ok := p.resolveAttendee(label, email)
+			if !ok || seenParticipants[key] {
+				continue
+			}
+			seenParticipants[key] = true
+			participants = append(participants, display)
+			participantLinks = append(participantLinks, link)
+			if strings.HasPrefix(key, "slug:") {
+				p.syncPersonInteraction(strings.TrimPrefix(key, "slug:"), dateStr, title)
+			}
+		}
+	}
+
 	lines := strings.Split(rawContent, "\n")
 	currentSection := ""
-
-	nameRegex := regexp.MustCompile(`\[([^\]]+)\]\(mailto:[^\)]+\)|([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ][a-záéíóúâêîôûãõç]+(?:\s+[A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ][a-záéíóúâêîôûãõç]+)+)`)
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		lower := strings.ToLower(trimmed)
 
-		if strings.HasPrefix(lower, "convidado") || strings.HasPrefix(lower, "participate") || strings.HasPrefix(lower, "attendee") {
+		if isGeminiFooterLine(trimmed) {
+			currentSection = ""
+			continue
+		}
+
+		if strings.HasPrefix(lower, "convidado") || strings.HasPrefix(lower, "participan") || strings.HasPrefix(lower, "attendee") {
 			currentSection = "attendees"
-			// Process line after prefix
-			rawNames := strings.TrimSpace(regexp.MustCompile(`(?i)^(?:convidados?|participants?|attendees?)\s*`).ReplaceAllString(trimmed, ""))
-			if rawNames != "" {
-				found := nameRegex.FindAllStringSubmatch(rawNames, -1)
-				for _, match := range found {
-					rawName := match[1]
-					if rawName == "" {
-						rawName = match[2]
-					}
-					rawName = strings.TrimSpace(rawName)
-					if rawName != "" && !strings.Contains(rawName, "~~") {
-						participants = append(participants, rawName)
-						pSlug, pName := p.findPerson(rawName)
-						if pSlug != "" {
-							participantLinks = append(participantLinks, fmt.Sprintf("[%s](../../notes/pessoas/%s.md)", pName, pSlug))
-							p.syncPersonInteraction(pSlug, dateStr, title)
-						} else {
-							participantLinks = append(participantLinks, rawName)
-						}
-					}
-				}
+			if rawNames := strings.TrimSpace(reAttendeePrefix.ReplaceAllString(trimmed, "")); rawNames != "" {
+				consumeAttendees(rawNames)
 			}
 			continue
 		}
 
-		if strings.Contains(lower, "resumo") && (strings.HasPrefix(trimmed, "###") || strings.HasPrefix(trimmed, "##") || strings.HasPrefix(trimmed, "**resumo")) {
-			currentSection = "summary"
-			continue
-		}
-
-		if (strings.Contains(lower, "próximas etapas") || strings.Contains(lower, "proximas etapas") || strings.Contains(lower, "encaminhamentos") || strings.Contains(lower, "ações")) && (strings.HasPrefix(trimmed, "###") || strings.HasPrefix(trimmed, "##")) {
-			currentSection = "actions"
-			continue
-		}
-
-		if strings.HasPrefix(trimmed, "###") || strings.HasPrefix(trimmed, "## ") || strings.HasPrefix(trimmed, "Anexos") || strings.HasPrefix(trimmed, "Registros") {
-			if !strings.Contains(lower, "resumo") && !strings.Contains(lower, "etapas") {
+		isHeading := strings.HasPrefix(trimmed, "###") || strings.HasPrefix(trimmed, "##")
+		if isHeading || strings.HasPrefix(lower, "**resumo") || strings.HasPrefix(lower, "**summary") {
+			switch {
+			case strings.Contains(lower, "resumo") || strings.Contains(lower, "summary"):
+				currentSection = "summary"
+				continue
+			case strings.Contains(lower, "próximas etapas") || strings.Contains(lower, "proximas etapas") ||
+				strings.Contains(lower, "encaminhamentos") || strings.Contains(lower, "ações") ||
+				strings.Contains(lower, "acoes") || strings.Contains(lower, "action items") ||
+				strings.Contains(lower, "suggested next steps") || strings.Contains(lower, "next steps"):
+				currentSection = "actions"
+				continue
+			default:
 				currentSection = ""
+				continue
 			}
+		}
+
+		if strings.HasPrefix(lower, "anexos") || strings.HasPrefix(lower, "attachments") ||
+			strings.HasPrefix(lower, "registros") || strings.HasPrefix(lower, "detalhes") ||
+			strings.HasPrefix(lower, "details") || strings.HasPrefix(lower, "transcrição") ||
+			strings.HasPrefix(lower, "transcript") {
+			currentSection = ""
+			continue
 		}
 
 		switch currentSection {
 		case "attendees":
 			if trimmed != "" {
-				found := nameRegex.FindAllStringSubmatch(trimmed, -1)
-				for _, match := range found {
-					rawName := match[1]
-					if rawName == "" {
-						rawName = match[2]
-					}
-					rawName = strings.TrimSpace(rawName)
-					if rawName != "" && !strings.Contains(rawName, "~~") {
-						participants = append(participants, rawName)
-						pSlug, pName := p.findPerson(rawName)
-						if pSlug != "" {
-							participantLinks = append(participantLinks, fmt.Sprintf("[%s](../../notes/pessoas/%s.md)", pName, pSlug))
-							p.syncPersonInteraction(pSlug, dateStr, title)
-						} else {
-							participantLinks = append(participantLinks, rawName)
-						}
-					}
-				}
+				consumeAttendees(trimmed)
 			}
 		case "summary":
-			if trimmed != "" && !strings.HasPrefix(trimmed, "###") && !strings.HasPrefix(trimmed, "##") {
-				summaryLines = append(summaryLines, trimmed)
+			if trimmed != "" {
+				normLine := normalizeString(trimmed)
+				if normLine != "" && !seenSummary[normLine] {
+					seenSummary[normLine] = true
+					summaryLines = append(summaryLines, trimmed)
+				}
 			}
 		case "actions":
 			if (strings.HasPrefix(trimmed, "-") || strings.HasPrefix(trimmed, "*")) && len(trimmed) > 2 {
-				actionItems = append(actionItems, strings.Trim(trimmed, "- *\t"))
+				item := strings.TrimSpace(strings.TrimLeft(trimmed, "-* \t"))
+				item = strings.TrimSpace(reActionCheckPref.ReplaceAllString(item, ""))
+				normItem := normalizeString(item)
+				if item != "" && normItem != "" && !seenActions[normItem] {
+					seenActions[normItem] = true
+					actionItems = append(actionItems, item)
+				}
 			}
 		}
 	}
@@ -354,7 +471,7 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 	sb.WriteString("subtype: meeting\n")
 	fmt.Fprintf(&sb, "description: Notes and decisions from meeting %s on %s.\n", title, dateStr)
 	sb.WriteString("tags:\n")
-	sb.WriteString("  - sources/reunioes\n")
+	fmt.Fprintf(&sb, "  - %s\n", p.sourcesRel)
 	if len(participantLinks) > 0 {
 		sb.WriteString("participants:\n")
 		for _, pl := range participantLinks {
@@ -402,7 +519,7 @@ func (p *Processor) parseAndArchive(filename string, rawContent string) (*Meetin
 		Participants: participants,
 		Summary:      summary,
 		ActionItems:  actionItems,
-		SavedPath:    filepath.ToSlash(filepath.Join("sources", "reunioes", destFilename)),
+		SavedPath:    filepath.ToSlash(filepath.Join(p.sourcesRel, destFilename)),
 	}, nil
 }
 

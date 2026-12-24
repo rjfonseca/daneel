@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
@@ -119,12 +120,12 @@ master MOCs, and semantic .daneel.yaml configuration.`,
 			"daily",
 			"inbox",
 			"meta/adrs",
-			"meta/guias",
-			"notes/carreira/avaliacoes",
-			"notes/carreira/retrospectivas",
-			"sources/reunioes",
-			"sources/relatorios",
-			"sources/governanca",
+			"meta/guides",
+			"notes/career/evaluations",
+			"notes/career/retrospectives",
+			"sources/meetings",
+			"sources/reports",
+			"sources/governance",
 			"templates",
 			"public/content",
 		}
@@ -140,8 +141,8 @@ master MOCs, and semantic .daneel.yaml configuration.`,
 			}
 		}
 
-		// 4. Create Master MOC (notes/moc-indice-geral.md)
-		mocPath := filepath.Join(absTarget, "notes", "moc-indice-geral.md")
+		// 4. Create Master MOC (notes/moc-master-index.md)
+		mocPath := filepath.Join(absTarget, "notes", "moc-master-index.md")
 		if _, err := os.Stat(mocPath); os.IsNotExist(err) {
 			var sb strings.Builder
 			sb.WriteString("---\n")
@@ -161,9 +162,9 @@ master MOCs, and semantic .daneel.yaml configuration.`,
 			}
 			sb.WriteString("\n---\n\n")
 			sb.WriteString("## 🏢 Leadership, Network & Career\n\n")
-			sb.WriteString("- [MOC: Career](carreira/moc-carreira.md)\n")
-			sb.WriteString("- [MOC: People](pessoas/moc-pessoas.md)\n")
-			sb.WriteString("- [Weekly Summary & Active Backlog](carreira/sumario-semanal-atividades-impactos-2026.md)\n")
+			sb.WriteString("- [MOC: Career](career/moc-career.md)\n")
+			sb.WriteString("- [MOC: People](people/moc-people.md)\n")
+			fmt.Fprintf(&sb, "- [Weekly Summary & Active Backlog](career/weekly-summary-%d.md)\n", time.Now().Year())
 
 			_ = os.WriteFile(mocPath, []byte(sb.String()), 0600)
 		}
@@ -182,7 +183,7 @@ tags:
 # 🗺️ MOC: %s
 
 > **Description:** %s  
-> **Master Index:** [Master MOC](../moc-indice-geral.md)
+> **Master Index:** [Master MOC](../moc-master-index.md)
 
 ## 📋 Notes & Articles
 `, cat.Title, cat.Title, cat.Desc)

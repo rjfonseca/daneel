@@ -13,11 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/dream"
 )
 
 var (
-	correctionRegex = regexp.MustCompile(`(?i)(você demorou|não é aí|o caminho correto|o padrão é|deveria estar em|lembre-se de|nunca faça|não faça|está errado|corrija|não comite|use sempre|sempre use|atenção para|por favor lembre|evite|o certo é|regra:)`)
+	correctionRegex = regexp.MustCompile(`(?i)(you took too long|wrong path|correct path is|the standard is|should be in|remember to|never do|don't do|that's wrong|fix that|don't commit|always use|please remember|avoid|rule:|você demorou|não é aí|o caminho correto|o padrão é|deveria estar em|lembre-se de|nunca faça|não faça|está errado|corrija|não comite|use sempre|sempre use|atenção para|por favor lembre|evite|o certo é|regra:)`)
 
 	imperativeVerbRegex = regexp.MustCompile(`(?i)\b(pesquise|busque|procure|rode|execute|crie|gere|gerar|escreva|implemente|compile|teste|verifique|valide|suba|atualize|analise|extraia|search|run|execute|create|generate|write|implement|build|test|check|verify|update|analyze)\b`)
 
@@ -118,7 +119,7 @@ func (m *SessionMiner) Audit(ctx context.Context) (*AuditReport, error) {
 					SignalType:      SignalCorrection,
 					Topic:           topic,
 					Description:     desc,
-					SuggestedAction: "Sincronizar em meta/guias/aprendizados-agente.md",
+					SuggestedAction: "Sync to meta/guides/agent-learnings.md",
 					ConversationID:  convID,
 					Timestamp:       turn.Timestamp,
 				})
@@ -140,7 +141,7 @@ func (m *SessionMiner) Audit(ctx context.Context) (*AuditReport, error) {
 						SignalType:      SignalKnowledgeGap,
 						Topic:           topic,
 						Description:     cleanPrompt(turn.UserPrompt),
-						SuggestedAction: "Verificar ausência de documentação no Vault ou criar Harvester",
+						SuggestedAction: "Check for missing Vault documentation or configure a Harvester",
 						ConversationID:  convID,
 						Timestamp:       turn.Timestamp,
 					})
@@ -211,7 +212,7 @@ func (m *SessionMiner) ApplyReport(ctx context.Context, report *AuditReport) err
 		return fmt.Errorf("cannot apply learnings: vault root path not configured")
 	}
 
-	// 1. Record Learnings into meta/guias/aprendizados-agente.md and JSON cache
+	// 1. Record Learnings into the resolved learnings guide and JSON cache
 	for _, l := range report.Learnings {
 		select {
 		case <-ctx.Done():
@@ -231,8 +232,8 @@ func (m *SessionMiner) ApplyReport(ctx context.Context, report *AuditReport) err
 		}
 	}
 
-	// 2. Write proposed skills to .agents/skills/propostas/
-	proposalsDir := filepath.Join(m.opts.VaultRoot, ".agents", "skills", "propostas")
+	// 2. Write proposed skills to the resolved skill proposals directory
+	proposalsDir := filepath.Join(m.opts.VaultRoot, filepath.FromSlash(config.SkillProposalsDir(m.opts.VaultRoot)))
 	for _, skill := range report.SkillProposals {
 		select {
 		case <-ctx.Done():

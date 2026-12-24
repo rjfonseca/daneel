@@ -50,8 +50,10 @@ type InitiativeTraction struct {
 }
 
 var frictionKeywords = []string{
-	"incidente", "bug", "falha", "bloqueio", "lento", "lentidao",
-	"reteste", "gargalo", "defeito", "cve", "vulnerabilidade", "suporte",
+	"incident", "bug", "failure", "blocker", "slow", "latency",
+	"retest", "bottleneck", "defect", "cve", "vulnerability", "support",
+	"incidente", "falha", "bloqueio", "lento", "lentidao",
+	"reteste", "gargalo", "defeito", "vulnerabilidade", "suporte",
 }
 
 func AnalyzeTemporalWindow(vaultRoot string, targetDateStr string, days int) (*TemporalWindowData, error) { //nolint:revive
@@ -60,7 +62,7 @@ func AnalyzeTemporalWindow(vaultRoot string, targetDateStr string, days int) (*T
 		curDate = time.Now()
 	}
 
-	dailyDir := filepath.Join(vaultRoot, "daily")
+	dailyDir := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)))
 	totalHours := 0.0
 	hoursByCat := make(map[string]float64)
 	daysWithLogs := 0
@@ -100,27 +102,23 @@ func AnalyzeTemporalWindow(vaultRoot string, targetDateStr string, days int) (*T
 			var rawFM map[string]interface{}
 			if err := yaml.Unmarshal([]byte(m[1]), &rawFM); err == nil {
 				for _, arch := range archetypes {
-					key := fmt.Sprintf("tempo-%s", arch.ID)
-					t := toFloat(rawFM[key])
-					if t == 0 {
-						t = toFloat(rawFM[arch.ID])
-					}
+					t := config.LookupArchetypeHours(rawFM, arch.ID)
 					hoursByCat[arch.ID] += t
 					totalHours += t
 				}
 			}
 		}
 
-		// Count People mentions
-		pMatches := regexp.MustCompile(`(?:notes|meta)/pessoas/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
+		// Count People mentions (canonical English or legacy Portuguese)
+		pMatches := regexp.MustCompile(`(?:notes|meta)/(?:people|pessoas)/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
 		for _, pm := range pMatches {
 			if len(pm) > 1 {
 				peopleCounter[pm[1]]++
 			}
 		}
 
-		// Count Systems mentions
-		sMatches := regexp.MustCompile(`notes/sistemas/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
+		// Count Systems mentions (canonical English or legacy Portuguese)
+		sMatches := regexp.MustCompile(`notes/(?:systems|sistemas)/([^)#]+)\.md`).FindAllStringSubmatch(content, -1)
 		for _, sm := range sMatches {
 			if len(sm) > 1 {
 				systemsCounter[sm[1]]++
@@ -196,7 +194,7 @@ func CrossSynthesizeTechBusiness(vaultRoot string, targetDateStr string, tempora
 		curDate = time.Now()
 	}
 
-	dailyDir := filepath.Join(vaultRoot, "daily")
+	dailyDir := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)))
 	var aggregatedText strings.Builder
 
 	for i := 0; i < temporalData.WindowDays; i++ {
@@ -266,9 +264,10 @@ func CrossSynthesizeTechBusiness(vaultRoot string, targetDateStr string, tempora
 	}
 }
 
-// SyncPeopleInteractionsFromDaily syncs interactions recorded in daily note to meta/pessoas/*.md.
+// SyncPeopleInteractionsFromDaily syncs interactions recorded in the daily note to people profiles.
 func SyncPeopleInteractionsFromDaily(vaultRoot string, targetDate string) ([]string, error) {
-	dailyFile := filepath.Join(vaultRoot, "daily", targetDate+".md")
+	dailyRel := config.DailyDir(vaultRoot)
+	dailyFile := filepath.Join(vaultRoot, filepath.FromSlash(dailyRel), targetDate+".md")
 	data, err := os.ReadFile(dailyFile) //nolint:gosec // intentional
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -278,10 +277,13 @@ func SyncPeopleInteractionsFromDaily(vaultRoot string, targetDate string) ([]str
 	}
 
 	content := string(data)
-	personLinks := regexp.MustCompile(`\[([^\]]+)\]\(([^)]*(?:notes|meta)/pessoas/([^)#]+)\.md[^)]*)\)`).FindAllStringSubmatch(content, -1)
+	peopleRel := config.PeopleDir(vaultRoot)
+	linkPattern := fmt.Sprintf(`\[([^\]]+)\]\(([^)]*(?:%s|(?:notes|meta)/(?:people|pessoas))/([^)#]+)\.md[^)]*)\)`, regexp.QuoteMeta(peopleRel))
+	personLinks := regexp.MustCompile(linkPattern).FindAllStringSubmatch(content, -1)
 	var synced []string
 
 	logLines := strings.Split(content, "\n")
+	peopleDirs := config.AllPeopleDirs(vaultRoot)
 
 	for _, m := range personLinks {
 		if len(m) < 4 {
@@ -290,9 +292,16 @@ func SyncPeopleInteractionsFromDaily(vaultRoot string, targetDate string) ([]str
 		label := m[1]
 		slug := m[3]
 
-		personFile := filepath.Join(vaultRoot, "notes", "pessoas", slug+".md")
-		if _, err := os.Stat(personFile); os.IsNotExist(err) { //nolint:gosec // intentional
-			personFile = filepath.Join(vaultRoot, "meta", "pessoas", slug+".md")
+		var personFile string
+		for _, dir := range peopleDirs {
+			cand := filepath.Join(dir, slug+".md")
+			if _, err := os.Stat(cand); err == nil {
+				personFile = cand
+				break
+			}
+		}
+		if personFile == "" {
+			personFile = filepath.Join(vaultRoot, filepath.FromSlash(peopleRel), slug+".md")
 		}
 		pData, err := os.ReadFile(personFile) //nolint:gosec // intentional
 		if err != nil {
@@ -304,7 +313,7 @@ func SyncPeopleInteractionsFromDaily(vaultRoot string, targetDate string) ([]str
 			continue
 		}
 
-		contextSummary := "Interação e alinhamento registrados no diário de bordo."
+		contextSummary := "Interaction and alignment recorded in daily log."
 		for _, l := range logLines {
 			if strings.Contains(l, slug) || strings.Contains(l, label) {
 				clean := regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(l, "$1")
@@ -319,13 +328,20 @@ func SyncPeopleInteractionsFromDaily(vaultRoot string, targetDate string) ([]str
 			}
 		}
 
-		entry := fmt.Sprintf("- **%s** - [Diário de Bordo](../../daily/%s.md): %s\n", targetDate, targetDate, contextSummary)
-		if strings.Contains(pContent, "## 🤝 Histórico de Interações") {
-			pContent = strings.Replace(pContent, "## 🤝 Histórico de Interações\n", "## 🤝 Histórico de Interações\n"+entry, 1)
-			if err := safefile.WriteFile(vaultRoot, personFile, []byte(pContent), 0600); err != nil {
-				return synced, fmt.Errorf("save person interactions: %w", err)
+		entry := fmt.Sprintf("- **%s** - [Daily Log](../../%s/%s.md): %s\n", targetDate, dailyRel, targetDate, contextSummary)
+		for _, heading := range []string{
+			"## 🤝 Recent Interaction History\n",
+			"## 🤝 Interactions\n",
+			"## 🤝 Histórico de Interações\n",
+		} {
+			if strings.Contains(pContent, heading) {
+				pContent = strings.Replace(pContent, heading, heading+entry, 1)
+				if err := safefile.WriteFile(vaultRoot, personFile, []byte(pContent), 0600); err != nil {
+					return synced, fmt.Errorf("save person interactions: %w", err)
+				}
+				synced = append(synced, fmt.Sprintf("%s (%s)", label, slug))
+				break
 			}
-			synced = append(synced, fmt.Sprintf("%s (%s)", label, slug))
 		}
 	}
 

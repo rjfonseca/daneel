@@ -40,9 +40,9 @@ var (
 const defaultDreamPromptTemplate = `Execute the complete Autonomous Second Brain Strategic Dream Cycle protocol (skill vault-dream-cycle) for date %s:
 1. Reconcile the Staff Eng [A-E] telemetry in the daily log (daily/%s.md), calculating hours based on the activity log.
 2. Run daneel doctor and perform cognitive repair of notes in notes/ (completing OKF frontmatter 'type' and 'description' and fixing broken relative links).
-3. Update the Current Focus & Pendencies (Active Backlog) header at the top of notes/carreira/sumario-semanal-atividades-impactos-2026.md.
+3. Update the Current Focus & Pendencies (Active Backlog) header at the top of notes/career/weekly-summary-*.md.
 4. Promote high-certainty drafts from inbox/ to notes/ if applicable.
-5. Record persistent learnings in meta/guias/aprendizados-agente.md if applicable.
+5. Record persistent learnings in meta/guides/agent-learnings.md if applicable.
 6. Commit and push the git changes to origin/main.
 Exit silently and terminate the session upon completing all steps.`
 
@@ -385,7 +385,7 @@ func finalizeDreamFinOps(ctx context.Context, vPath string, dreamStartTime time.
 		}
 	}
 
-	_ = dream.UpdateDashboardMetricas(vPath, report, report.TotalFilesScanned)
+	_ = dream.UpdateMetricsDashboard(vPath, report, report.TotalFilesScanned)
 
 	status := "success"
 	if exitCode != 0 || errorMsg != "" {

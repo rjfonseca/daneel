@@ -168,7 +168,7 @@ daneel routine list
 daneel routine run dream
 
 # Render markdown notes with syntax highlighting
-daneel read "notes/arquitetura/hexagonal.md"
+daneel read "notes/architecture/hexagonal.md"
 
 # 1:1 Preparation & Meeting Briefing
 daneel prep "jane-doe"
@@ -254,11 +254,11 @@ publishing:
 # 4. Daily Log Tracking & Staff Eng Taxonomy
 telemetry:
   taxonomy:
-    - id: "A_Estrategico"
+    - id: "A_Strategic"
       name: "Strategic & Architecture"
       description: "Vision, RFCs, long-term roadmap"
       keywords: ["rfc", "architecture", "vision", "strategy"]
-    - id: "B_ImpactoLocal"
+    - id: "B_LocalImpact"
       name: "Local Impact & Execution"
       description: "Bug fixes, PRs, refactoring, SDKs"
       keywords: ["fix", "bug", "sdk", "pr", "refactor"]
@@ -289,7 +289,7 @@ dream:
   auto_fix: true
   routing:
     "notes/ia": ["agent", "mcp", "rag", "prompt", "llm"]
-    "notes/sistemas": ["api", "service", "gateway", "worker", "sdk"]
+    "notes/systems": ["api", "service", "gateway", "worker", "sdk"]
 
 # 8. AI Agent Profiles & Terminal Passthrough (daneel chat)
 chat:

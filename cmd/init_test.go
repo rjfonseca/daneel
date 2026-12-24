@@ -67,20 +67,20 @@ func TestInitCmd_NonInteractive(t *testing.T) {
 	}
 
 	// 3. Verify Master MOC created
-	masterMoc := filepath.Join(tempDir, "notes", "moc-indice-geral.md")
+	masterMoc := filepath.Join(tempDir, "notes", "moc-master-index.md")
 	if _, err := os.Stat(masterMoc); os.IsNotExist(err) {
-		t.Fatalf("expected notes/moc-indice-geral.md to exist")
+		t.Fatalf("expected notes/moc-master-index.md to exist")
 	}
 
 	mocData, _ := os.ReadFile(masterMoc) //nolint:gosec // intentional
 	if !strings.Contains(string(mocData), "Thematic MOC") {
-		t.Errorf("expected MOC table in moc-indice-geral.md")
+		t.Errorf("expected MOC table in moc-master-index.md")
 	}
 
 	// 4. Verify category MOC created
-	iaMoc := filepath.Join(tempDir, "notes", "ia", "moc-ia.md")
-	if _, err := os.Stat(iaMoc); os.IsNotExist(err) {
-		t.Fatalf("expected notes/ia/moc-ia.md to exist")
+	aiMoc := filepath.Join(tempDir, "notes", "ai", "moc-ai.md")
+	if _, err := os.Stat(aiMoc); os.IsNotExist(err) {
+		t.Fatalf("expected notes/ai/moc-ai.md to exist")
 	}
 }
 

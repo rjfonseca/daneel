@@ -29,7 +29,7 @@ func TestWorkspaceScanner_EmptyWorkspaceReport(t *testing.T) {
 			if report.TotalRepos != 0 || report.Categories == nil || report.DirtyRepos == nil {
 				t.Fatalf("expected an initialized empty workspace report: %+v", report)
 			}
-			wantPath := filepath.Join(vaultDir, "notes", "organizacao", "moc-workspace-work.md")
+			wantPath := filepath.Join(vaultDir, "notes", "organization", "moc-workspace-work.md")
 			if report.MOCFilePath != wantPath {
 				t.Errorf("catalog path = %q, want %q", report.MOCFilePath, wantPath)
 			}

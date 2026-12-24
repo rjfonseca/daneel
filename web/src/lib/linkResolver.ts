@@ -27,7 +27,7 @@ export function preprocessWikiLinks(markdown: string | null | undefined): string
 /**
  * Normalizes a relative path given the current note directory.
  * E.g.
- * - currentDir: "notes/arquitetura", relative: "../../sources/reunioes/note.md" -> "sources/reunioes/note.md"
+ * - currentDir: "notes/architecture", relative: "../../sources/meetings/note.md" -> "sources/meetings/note.md"
  * - currentDir: "notes", relative: "./ia/agentes.md" -> "notes/ia/agentes.md"
  */
 export function normalizeRelativePath(currentDir: string, relativePath: string): string {

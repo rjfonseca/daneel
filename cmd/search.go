@@ -12,10 +12,32 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/daemon"
 	"github.com/rjfonseca/daneel/internal/search"
 	"github.com/rjfonseca/daneel/internal/toon"
 )
+
+func resolveEmbeddingsEnabled(cmd *cobra.Command, flagName string, flagValue bool, cfg *config.Config) bool {
+	if cmd != nil && cmd.Flags().Changed(flagName) {
+		return flagValue
+	}
+	if cfg == nil {
+		return false
+	}
+	return cfg.Embeddings.Enabled && !strings.EqualFold(strings.TrimSpace(cfg.Embeddings.Provider), "none")
+}
+
+func effectiveEmbeddingsConfig(cmd *cobra.Command, flagName string, flagValue bool, cfg *config.Config) config.EmbeddingsConfig {
+	if cfg == nil {
+		return config.EmbeddingsConfig{}
+	}
+	embCfg := cfg.Embeddings
+	if cmd != nil && cmd.Flags().Changed(flagName) && flagValue && !strings.EqualFold(strings.TrimSpace(embCfg.Provider), "none") {
+		embCfg.Enabled = true
+	}
+	return embCfg
+}
 
 var (
 	searchScope      string
@@ -202,7 +224,7 @@ func init() {
 	_ = searchCmd.RegisterFlagCompletionFunc("scope", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) { //nolint:revive
 		return []string{"all", "tech", "meta", "daily", "inbox", "sources", "public"}, cobra.ShellCompDirectiveNoFileComp
 	})
-	searchCmd.Flags().StringVarP(&searchType, "type", "t", "", "Filter by OKF note type (e.g. rfc, adr, arquitetura, person)")
+	searchCmd.Flags().StringVarP(&searchType, "type", "t", "", "Filter by OKF note type (e.g. rfc, adr, architecture, person)")
 	searchCmd.Flags().StringVar(&searchTag, "tag", "", "Filter by specific tag (e.g. kafka, ci-cd)")
 	searchCmd.Flags().IntVarP(&searchLimit, "limit", "l", 10, "Maximum number of results to return")
 	searchCmd.Flags().BoolVarP(&searchReindex, "reindex", "r", false, "Force complete reindexing of all notes")

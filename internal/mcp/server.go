@@ -228,7 +228,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 						},
 						"note_type": map[string]interface{}{
 							"type":        "string",
-							"description": "Faceted filter by OKF type (e.g. 'rfc', 'adr', 'arquitetura', 'person', 'processo').",
+							"description": "Faceted filter by OKF type (e.g. 'rfc', 'adr', 'architecture', 'person', 'process').",
 						},
 						"tag": map[string]interface{}{
 							"type":        "string",
@@ -512,7 +512,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 						},
 						"append_evolution": map[string]interface{}{
 							"type":        "boolean",
-							"description": "Append chronological entry to meta/guias/agente-evolucao.md.",
+							"description": "Append chronological entry to meta/guides/agent-evolution.md (or legacy evolution log).",
 						},
 					},
 				},
@@ -609,7 +609,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 					"properties": map[string]interface{}{
 						"rel_path": map[string]interface{}{
 							"type":        "string",
-							"description": "Relative path of the note in the vault (e.g. 'notes/arquitetura/foo.md').",
+							"description": "Relative path of the note in the vault (e.g. 'notes/architecture/foo.md').",
 						},
 					},
 					"required": []string{"rel_path"},
@@ -617,7 +617,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 			},
 			{
 				Name:        "ui_focus_domain",
-				Description: "Focuses the Web Galaxy camera on a specific knowledge domain or nebula (e.g. 'notes/arquitetura', 'notes/pessoas', 'sources/gitlab').",
+				Description: "Focuses the Web Galaxy camera on a specific knowledge domain or nebula (e.g. 'notes/architecture', 'notes/people', 'sources/gitlab').",
 				InputSchema: map[string]interface{}{
 					"type": "object",
 					"properties": map[string]interface{}{
@@ -805,7 +805,7 @@ func (s *Server) handleRequest(req *JSONRPCRequest) {
 						},
 						"apply": map[string]interface{}{
 							"type":        "boolean",
-							"description": "Persist discovered learnings to meta/guias/aprendizados-agente.md and dashboard metrics (default: false).",
+							"description": "Persist discovered learnings to meta/guides/agent-learnings.md and dashboard metrics (default: false).",
 						},
 						"format": formatProp,
 					},
@@ -1371,7 +1371,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 		return string(bytes), false
 
 	case "compile_staff_dossier":
-		year := 2026
+		year := time.Now().Year()
 		if y, ok := args["year"].(float64); ok && y > 0 {
 			year = int(y)
 		}
@@ -1803,7 +1803,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 			},
 		}
 		bodyBytes, _ := json.Marshal(payload)
-		resp, err := http.Post("http://127.0.0.1:43210/command", "application/json", bytes.NewBuffer(bodyBytes))
+		resp, err := http.Post(s.tuiBridgeBaseURL()+"/command", "application/json", bytes.NewBuffer(bodyBytes))
 		if err != nil {
 			return fmt.Sprintf("Failed to contact TUI bridge: %v", err), true
 		}
@@ -1823,7 +1823,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 			},
 		}
 		bodyBytes, _ := json.Marshal(payload)
-		resp, err := http.Post("http://127.0.0.1:43210/command", "application/json", bytes.NewBuffer(bodyBytes))
+		resp, err := http.Post(s.tuiBridgeBaseURL()+"/command", "application/json", bytes.NewBuffer(bodyBytes))
 		if err != nil {
 			return fmt.Sprintf("Failed to contact TUI bridge: %v", err), true
 		}
@@ -1831,7 +1831,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 		return fmt.Sprintf("Successfully opened note '%s' in TUI", filepath), false
 
 	case "tui_get_current_state":
-		resp, err := http.Get("http://127.0.0.1:43210/state")
+		resp, err := http.Get(s.tuiBridgeBaseURL() + "/state")
 		if err != nil {
 			return fmt.Sprintf("Failed to contact TUI bridge: %v", err), true
 		}
@@ -1852,7 +1852,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 			},
 		}
 		bodyBytes, _ := json.Marshal(payload)
-		resp, err := http.Post("http://127.0.0.1:43210/command", "application/json", bytes.NewBuffer(bodyBytes))
+		resp, err := http.Post(s.tuiBridgeBaseURL()+"/command", "application/json", bytes.NewBuffer(bodyBytes))
 		if err != nil {
 			return fmt.Sprintf("Failed to contact TUI bridge: %v", err), true
 		}
@@ -1868,7 +1868,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 			},
 		}
 		bodyBytes, _ := json.Marshal(payload)
-		resp, err := http.Post("http://127.0.0.1:43210/command", "application/json", bytes.NewBuffer(bodyBytes))
+		resp, err := http.Post(s.tuiBridgeBaseURL()+"/command", "application/json", bytes.NewBuffer(bodyBytes))
 		if err != nil {
 			return fmt.Sprintf("Failed to contact TUI bridge: %v", err), true
 		}
@@ -1884,7 +1884,7 @@ func (s *Server) executeTool(name string, args map[string]interface{}) (string, 
 			},
 		}
 		bodyBytes, _ := json.Marshal(payload)
-		resp, err := http.Post("http://127.0.0.1:43210/command", "application/json", bytes.NewBuffer(bodyBytes))
+		resp, err := http.Post(s.tuiBridgeBaseURL()+"/command", "application/json", bytes.NewBuffer(bodyBytes))
 		if err != nil {
 			return fmt.Sprintf("Failed to contact TUI bridge: %v", err), true
 		}
@@ -2003,6 +2003,13 @@ func (s *Server) sendError(id interface{}, code int, message string) {
 	}
 	bytes, _ := json.Marshal(resp)
 	_, _ = fmt.Fprintln(s.out, string(bytes))
+}
+
+func (s *Server) tuiBridgeBaseURL() string {
+	if s.cfg != nil {
+		return "http://" + s.cfg.GetTuiBridgeAddr()
+	}
+	return "http://" + config.ResolveTuiBridgeAddr(s.vaultRoot)
 }
 
 func toStringSlice(val interface{}) []string {

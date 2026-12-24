@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { calculateOrbitalLayout } from '../src/lib/orbitalRings';
 
 describe('OrbitalRings (ARMS Polar Geometry)', () => {
-  it('deve calcular o centro e distribuir satélites no Perímetro Seldon unificado', () => {
+  it('computes center and distributes satellites on the unified Seldon Perimeter', () => {
     const mockNodes = [
       { id: 'n1', ring: 'memory', x: 100, y: 100 },
       { id: 'n2', ring: 'memory', x: -100, y: -100 },
@@ -18,7 +18,7 @@ describe('OrbitalRings (ARMS Polar Geometry)', () => {
     expect(layout.rings).toHaveLength(1);
     expect(layout.rings[0].id).toBe('perimeter');
 
-    // Satélites receberam posições no raio do perímetro
+    // Satellites receive positions on the perimeter radius
     const skillPos = layout.nodePositions.get('skill-1');
     expect(skillPos).toBeDefined();
     if (skillPos) {
@@ -34,7 +34,7 @@ describe('OrbitalRings (ARMS Polar Geometry)', () => {
     }
   });
 
-  it('deve distribuir nós do mesmo anel com espaçamento polar equidistante', () => {
+  it('distributes nodes on the same ring with equidistant polar spacing', () => {
     const mockNodes = [
       { id: 'n1', ring: 'memory', x: 0, y: 0 },
       { id: 's1', ring: 'skills' },
@@ -48,8 +48,7 @@ describe('OrbitalRings (ARMS Polar Geometry)', () => {
     const s2 = layout.nodePositions.get('s2')!;
     const s3 = layout.nodePositions.get('s3')!;
 
-
-    // Ângulo entre 4 nós equidistantes deve ser pi/2 (90 graus)
+    // Angle between 4 equidistant nodes must be pi/2 (90 degrees)
     const angleDiff12 = Math.abs(s2.angle - s1.angle);
     const angleDiff23 = Math.abs(s3.angle - s2.angle);
     expect(angleDiff12).toBeCloseTo(Math.PI / 2, 4);

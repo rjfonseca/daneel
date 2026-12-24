@@ -15,25 +15,25 @@ func TestDailyTracking(t *testing.T) {
 
 	dailyFile := filepath.Join(dailyDir, "2026-08-18.md")
 	content := `---
-data: 2026-08-18
-tempo-A_Estrategico: 2.5
-tempo-B_ImpactoLocal: 1.5
-tempo-C_GlueWork: 1.0
-tempo-D_LowImpact: 0
-tempo-E_Overhead: 0.5
+date: 2026-08-18
+time-A_Strategic: 2.5
+time-B_LocalImpact: 1.5
+time-C_GlueWork: 1.0
+time-D_LowImpact: 0
+time-E_Overhead: 0.5
 tags:
   - daily
 ---
-# Diário de Bordo: 18 de Agosto de 2026
+# Daily Log: August 18, 2026
 
-## 🗓️ Log de Atividades
-- Reunião de arquitetura do Gateway API.
-- Code review no SDK de Golang.
+## 🗓️ Activity Log
+- Architecture meeting for Gateway API.
+- Code review on the Golang SDK.
 
-## 👥 Alinhamentos e Interações
-- [Jane Doe](../notes/pessoas/jane-doe.md) - Alinhamento de infra.
+## 👥 Alignments & Interactions
+- [Jane Doe](../notes/people/jane-doe.md) - Infra alignment.
 
-## 🧠 Conhecimento & Descobertas do Dia
+## 🧠 Knowledge & Discoveries
 - [Kubernetes Gateway API](../notes/infra/kubernetes-gateway-api.md)
 `
 	_ = os.WriteFile(dailyFile, []byte(content), 0600)
@@ -159,16 +159,16 @@ func TestTemporalAggregation(t *testing.T) {
 	// 2026-08-25 (Tue, W35)
 	files := map[string]string{
 		"2026-09-21.md": `---
-data: 2026-09-21
-tempo-A_Estrategico: 4.0
-tempo-B_ImpactoLocal: 1.0
-tempo-C_GlueWork: 2.0
-tempo-D_LowImpact: 0.5
-tempo-E_Overhead: 0.5
+date: 2026-09-21
+time-A_Strategic: 4.0
+time-B_LocalImpact: 1.0
+time-C_GlueWork: 2.0
+time-D_LowImpact: 0.5
+time-E_Overhead: 0.5
 ---
 `,
 		"2026-09-22.md": `---
-data: 2026-09-22
+date: 2026-09-22
 tempo-A_Estrategico: 3.0
 tempo-B_ImpactoLocal: 2.0
 tempo-C_GlueWork: 1.0
@@ -177,21 +177,21 @@ tempo-E_Overhead: 1.0
 ---
 `,
 		"2026-09-14.md": `---
-data: 2026-09-14
-tempo-A_Estrategico: 1.0
-tempo-B_ImpactoLocal: 5.0
-tempo-C_GlueWork: 1.0
-tempo-D_LowImpact: 0.0
-tempo-E_Overhead: 1.0
+date: 2026-09-14
+time-A_Strategic: 1.0
+time-B_LocalImpact: 5.0
+time-C_GlueWork: 1.0
+time-D_LowImpact: 0.0
+time-E_Overhead: 1.0
 ---
 `,
 		"2026-08-25.md": `---
-data: 2026-08-25
-tempo-A_Estrategico: 2.0
-tempo-B_ImpactoLocal: 2.0
-tempo-C_GlueWork: 2.0
-tempo-D_LowImpact: 1.0
-tempo-E_Overhead: 1.0
+date: 2026-08-25
+time-A_Strategic: 2.0
+time-B_LocalImpact: 2.0
+time-C_GlueWork: 2.0
+time-D_LowImpact: 1.0
+time-E_Overhead: 1.0
 ---
 `,
 	}

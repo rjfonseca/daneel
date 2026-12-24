@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 // RepositoryMetadata contains literal OKF frontmatter attributes for a repository MOC.
@@ -252,7 +254,7 @@ type CatalogReconcileStats struct {
 // MOC index.md files for all repositories and groups.
 func ReconcileSourcesCatalog(vaultRoot string) (*CatalogReconcileStats, error) {
 	stats := &CatalogReconcileStats{}
-	sourcesRoot := filepath.Join(vaultRoot, "sources")
+	sourcesRoot := filepath.Join(vaultRoot, filepath.FromSlash(config.SourcesDir(vaultRoot)))
 	stat, err := os.Stat(sourcesRoot)
 	if err != nil {
 		if os.IsNotExist(err) {
