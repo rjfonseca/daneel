@@ -92,7 +92,12 @@ func handoffStatePath(vaultRoot string) string {
 
 // AppendHandoffEvent appends an event to .daneel/cache/handoff_events.jsonl and prunes entries older than 30 days.
 func AppendHandoffEvent(vaultRoot string, ev HandoffEvent) error {
-	now := time.Now()
+	return AppendHandoffEventAt(vaultRoot, ev, time.Now())
+}
+
+// AppendHandoffEventAt appends an event using now as the reference clock for
+// default timestamps and 30-day retention pruning.
+func AppendHandoffEventAt(vaultRoot string, ev HandoffEvent, now time.Time) error {
 	var ts time.Time
 	if strings.TrimSpace(ev.Timestamp) == "" {
 		ts = now

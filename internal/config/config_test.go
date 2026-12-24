@@ -1040,6 +1040,13 @@ func TestJiraConfig_FlaggedAndAgingThreshold(t *testing.T) {
 	}
 }
 
+func TestDefaultEmbeddingsConfig(t *testing.T) {
+	def := DefaultEmbeddingsConfig()
+	if !def.Enabled || def.Provider != "rembed" || def.Model != "intfloat/multilingual-e5-base" || !def.Int8 || def.QueryPrefix != "query: " || def.DocPrefix != "passage: " {
+		t.Fatalf("unexpected DefaultEmbeddingsConfig(): %+v", def)
+	}
+}
+
 func TestEmbeddingsConfig_PrefixOverrides(t *testing.T) {
 	t.Setenv("DANEEL_VAULT_PATH", "")
 	t.Setenv("DANEEL_CONFIG", "")

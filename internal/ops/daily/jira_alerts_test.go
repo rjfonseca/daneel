@@ -185,12 +185,12 @@ updated: 2026-12-15
 	}
 
 	// Verify RunMorningWithOptions prepends Jira alerts ahead of dream alerts.
-	_ = dream.AppendHandoffEvent(vaultRoot, dream.HandoffEvent{
+	_ = dream.AppendHandoffEventAt(vaultRoot, dream.HandoffEvent{
 		Kind:      dream.HandoffKindDreamCycle,
 		Timestamp: now.Add(-1 * time.Hour).Format(time.RFC3339),
 		Date:      "2026-12-21",
 		Alerts:    []string{"Regular dream alert"},
-	})
+	}, now)
 	mRep, err := daily.RunMorningWithOptions(vaultRoot, "2026-12-21", cfg, daily.MorningOptions{
 		DryRun: true,
 		Now:    now,

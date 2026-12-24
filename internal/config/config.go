@@ -308,10 +308,12 @@ func (c *Config) GetEmbeddingScopes() []string {
 // DefaultEmbeddingsConfig returns default pure-Go embedding settings.
 func DefaultEmbeddingsConfig() EmbeddingsConfig {
 	return EmbeddingsConfig{
-		Enabled:  true,
-		Provider: "rembed",
-		Model:    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-		Int8:     false,
+		Enabled:     true,
+		Provider:    "rembed",
+		Model:       "intfloat/multilingual-e5-base",
+		Int8:        true,
+		QueryPrefix: "query: ",
+		DocPrefix:   "passage: ",
 	}
 }
 
