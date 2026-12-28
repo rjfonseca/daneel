@@ -77,7 +77,7 @@ func runTUI() error {
 		tea.WithMouseCellMotion(),
 	)
 
-	tui.StartMCPServer(p)
+	tui.StartMCPServer(p, cfg.GetTuiBridgeAddr())
 
 	start := time.Now()
 	_, runErr := p.Run()

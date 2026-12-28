@@ -10,18 +10,18 @@ import {
 describe('Nebula Labels & Category Allocation', () => {
   describe('isRootNoteCategory', () => {
     it('identifies root directories inside notes/ correctly', () => {
-      expect(isRootNoteCategory('notes/arquitetura')).toBe(true);
-      expect(isRootNoteCategory('notes/carreira')).toBe(true);
-      expect(isRootNoteCategory('notes/dados')).toBe(true);
-      expect(isRootNoteCategory('notes/ia')).toBe(true);
-      expect(isRootNoteCategory('notes/pessoas')).toBe(true);
-      expect(isRootNoteCategory('/notes/engenharia/')).toBe(true);
+      expect(isRootNoteCategory('notes/architecture')).toBe(true);
+      expect(isRootNoteCategory('notes/career')).toBe(true);
+      expect(isRootNoteCategory('notes/data')).toBe(true);
+      expect(isRootNoteCategory('notes/ai')).toBe(true);
+      expect(isRootNoteCategory('notes/people')).toBe(true);
+      expect(isRootNoteCategory('/notes/engineering/')).toBe(true);
     });
 
     it('rejects subdirectories deeper than 1 level in notes/', () => {
-      expect(isRootNoteCategory('notes/ia/agentes')).toBe(false);
-      expect(isRootNoteCategory('notes/carreira/avaliacoes')).toBe(false);
-      expect(isRootNoteCategory('notes/pessoas/candidatos/entrevistas')).toBe(false);
+      expect(isRootNoteCategory('notes/ai/agents')).toBe(false);
+      expect(isRootNoteCategory('notes/career/evaluations')).toBe(false);
+      expect(isRootNoteCategory('notes/people/candidates/interviews')).toBe(false);
     });
 
     it('rejects directories outside notes/', () => {
@@ -35,8 +35,8 @@ describe('Nebula Labels & Category Allocation', () => {
 
   describe('getCategoryDisplayName', () => {
     it('returns the directory name in uppercase', () => {
-      expect(getCategoryDisplayName('notes/arquitetura')).toBe('ARQUITETURA');
-      expect(getCategoryDisplayName('notes/ia/agentes')).toBe('AGENTES');
+      expect(getCategoryDisplayName('notes/architecture')).toBe('ARCHITECTURE');
+      expect(getCategoryDisplayName('notes/ai/agents')).toBe('AGENTS');
       expect(getCategoryDisplayName('sources/plans')).toBe('PLANS');
       expect(getCategoryDisplayName('daily')).toBe('DAILY');
     });
@@ -65,9 +65,9 @@ describe('Nebula Labels & Category Allocation', () => {
     });
 
     it('preserves non-repository directories and subdirectories', () => {
-      const res1 = resolveProjectCategory('notes/ia/agentes/langgraph.md');
-      expect(res1.category).toBe('notes/ia/agentes');
-      expect(res1.displayName).toBe('AGENTES');
+      const res1 = resolveProjectCategory('notes/ai/agents/langgraph.md');
+      expect(res1.category).toBe('notes/ai/agents');
+      expect(res1.displayName).toBe('AGENTS');
       expect(res1.isProject).toBe(false);
 
       const res2 = resolveProjectCategory('daily/2026-09-09.md');
@@ -79,52 +79,52 @@ describe('Nebula Labels & Category Allocation', () => {
 
   describe('calculateNebulaAllocations', () => {
     const categories = [
-      'notes/pessoas',
-      'notes/ferramentas',
-      'notes/carreira',
-      'notes/processos',
-      'notes/organizacao',
-      'notes/ia',
-      'notes/arquitetura',
+      'notes/people',
+      'notes/tools',
+      'notes/career',
+      'notes/processes',
+      'notes/organization',
+      'notes/ai',
+      'notes/architecture',
       'notes/go',
-      'notes/dados',
-      'notes/engenharia',
-      'notes/sistemas',
+      'notes/data',
+      'notes/engineering',
+      'notes/systems',
       'notes/infra',
-      'notes/linguagens',
-      'notes/observabilidade',
-      'notes/seguranca',
-      'notes/produto',
+      'notes/languages',
+      'notes/observability',
+      'notes/security',
+      'notes/product',
       // Subdirectories
-      'notes/ia/agentes',
-      'notes/carreira/avaliacoes',
-      'notes/pessoas/candidatos',
+      'notes/ai/agents',
+      'notes/career/evaluations',
+      'notes/people/candidates',
       // External sources
       'sources/plans',
       'sources/specs',
     ];
 
     const catCounts: Record<string, number> = {
-      'notes/pessoas': 267,
-      'notes/ferramentas': 54,
-      'notes/carreira': 52,
-      'notes/processos': 38,
-      'notes/organizacao': 35,
-      'notes/ia': 31,
-      'notes/arquitetura': 30,
+      'notes/people': 267,
+      'notes/tools': 54,
+      'notes/career': 52,
+      'notes/processes': 38,
+      'notes/organization': 35,
+      'notes/ai': 31,
+      'notes/architecture': 30,
       'notes/go': 28,
-      'notes/dados': 23,
-      'notes/engenharia': 22,
-      'notes/sistemas': 19,
+      'notes/data': 23,
+      'notes/engineering': 22,
+      'notes/systems': 19,
       'notes/infra': 16,
-      'notes/linguagens': 13,
-      'notes/observabilidade': 10,
-      'notes/seguranca': 7,
-      'notes/produto': 1,
+      'notes/languages': 13,
+      'notes/observability': 10,
+      'notes/security': 7,
+      'notes/product': 1,
       // Subdirectories
-      'notes/ia/agentes': 13,
-      'notes/carreira/avaliacoes': 10,
-      'notes/pessoas/candidatos': 3,
+      'notes/ai/agents': 13,
+      'notes/career/evaluations': 10,
+      'notes/people/candidates': 3,
       // External
       'sources/plans': 25,
       'sources/specs': 15,
@@ -138,21 +138,21 @@ describe('Nebula Labels & Category Allocation', () => {
 
       // Mandatory root note categories (count >= 2) must all be visible
       const mandatoryRoots = [
-        'notes/pessoas',
-        'notes/ferramentas',
-        'notes/carreira',
-        'notes/processos',
-        'notes/organizacao',
-        'notes/ia',
-        'notes/arquitetura',
+        'notes/people',
+        'notes/tools',
+        'notes/career',
+        'notes/processes',
+        'notes/organization',
+        'notes/ai',
+        'notes/architecture',
         'notes/go',
-        'notes/dados',
-        'notes/engenharia',
-        'notes/sistemas',
+        'notes/data',
+        'notes/engineering',
+        'notes/systems',
         'notes/infra',
-        'notes/linguagens',
-        'notes/observabilidade',
-        'notes/seguranca',
+        'notes/languages',
+        'notes/observability',
+        'notes/security',
       ];
 
       mandatoryRoots.forEach(cat => {
@@ -162,29 +162,29 @@ describe('Nebula Labels & Category Allocation', () => {
         expect(result.categoryMap.get(cat)?.dynSize).toBe(18);
       });
 
-      // notes/produto has 1 note, but as a level-1 notes/ category it is strategic and mandatory
-      expect(result.overviewVisibleCategories.has('notes/produto')).toBe(true);
-      expect(result.categoryMap.get('notes/produto')?.isMandatoryRoot).toBe(true);
+      // notes/product has 1 note, but as a level-1 notes/ category it is strategic and mandatory
+      expect(result.overviewVisibleCategories.has('notes/product')).toBe(true);
+      expect(result.categoryMap.get('notes/product')?.isMandatoryRoot).toBe(true);
 
       // Top project / other categories up to maxNebulas (6) are also visible
       expect(result.overviewVisibleCategories.has('sources/plans')).toBe(true); // 25 notes
       expect(result.overviewVisibleCategories.has('sources/specs')).toBe(true); // 15 notes
-      expect(result.overviewVisibleCategories.has('notes/ia/agentes')).toBe(true); // 13 notes
+      expect(result.overviewVisibleCategories.has('notes/ai/agents')).toBe(true); // 13 notes
     });
 
     it('allocates all mandatory root categories plus custom number of project nebulas', () => {
       const result = calculateNebulaAllocations(categories, catCounts, 2);
 
       // Mandatory root categories are always preserved
-      expect(result.overviewVisibleCategories.has('notes/arquitetura')).toBe(true);
-      expect(result.overviewVisibleCategories.has('notes/pessoas')).toBe(true);
-      expect(result.overviewVisibleCategories.has('notes/carreira')).toBe(true);
-      expect(result.overviewVisibleCategories.has('notes/produto')).toBe(true);
+      expect(result.overviewVisibleCategories.has('notes/architecture')).toBe(true);
+      expect(result.overviewVisibleCategories.has('notes/people')).toBe(true);
+      expect(result.overviewVisibleCategories.has('notes/career')).toBe(true);
+      expect(result.overviewVisibleCategories.has('notes/product')).toBe(true);
 
       // Only top 2 non-root categories are visible
       expect(result.overviewVisibleCategories.has('sources/plans')).toBe(true); // top 1
       expect(result.overviewVisibleCategories.has('sources/specs')).toBe(true); // top 2
-      expect(result.overviewVisibleCategories.has('notes/ia/agentes')).toBe(false); // top 3 rejected
+      expect(result.overviewVisibleCategories.has('notes/ai/agents')).toBe(false); // top 3 rejected
     });
 
     it('groups Git repositories by sector and caps overviewVisibleSectors to maxNebulas', () => {

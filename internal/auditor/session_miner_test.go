@@ -110,8 +110,8 @@ func TestSessionMiner_Audit(t *testing.T) {
 		t.Errorf("expected to find at least one knowledge gap learning")
 	}
 
-	// Verify Apply wrote files into tempVault
-	proposalDir := filepath.Join(tempVault, ".agents", "skills", "propostas")
+	// Verify Apply wrote files into tempVault (.agents/skills/proposals)
+	proposalDir := filepath.Join(tempVault, ".agents", "skills", "proposals")
 	entries, err := os.ReadDir(proposalDir)
 	if err != nil || len(entries) == 0 {
 		t.Errorf("expected skill proposals directory to contain entries, got err=%v", err)

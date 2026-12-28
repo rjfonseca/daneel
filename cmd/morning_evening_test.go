@@ -137,3 +137,39 @@ tags: [daily]
 		t.Errorf("expected --dry-run not to create daily/2026-11-10.md")
 	}
 }
+
+func TestEveningCLI_DisplaysJiraHygieneReminder(t *testing.T) {
+	tempVault := t.TempDir()
+	dailyDir := filepath.Join(tempVault, "daily")
+	mocDir := filepath.Join(tempVault, "notes", "processos") //nolint:misspell // canonical vault path
+	jiraDir := filepath.Join(tempVault, "sources", "jira", "meus-ativos")
+	for _, d := range []string{dailyDir, mocDir, jiraDir} {
+		_ = os.MkdirAll(d, 0750)
+	}
+
+	_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-21.md"), []byte("---\ntype: daily\n---\n# 2026-12-21\n"), 0600)
+	_ = os.WriteFile(filepath.Join(mocDir, "moc-tickets-ativos.md"), []byte("## 🚀 Meus Tickets Ativos\n- [PROJ-55](../../sources/jira/meus-ativos/PROJ-55.md) [In Progress] 🚩 — Blocked task\n"), 0600)
+	_ = os.WriteFile(filepath.Join(jiraDir, "PROJ-55.md"), []byte("---\ntype: source\nid: PROJ-55\nstatus: In Progress\nflagged: true\nupdated: 2026-12-20\n---\n# [PROJ-55] Blocked task\n**Link:** [Visualizar no Jira](https://example.atlassian.net/browse/PROJ-55)\n"), 0600)
+
+	cfg = &config.Config{
+		VaultPath: tempVault,
+		Vault:     config.VaultConfig{Owner: "Ada Lovelace"},
+	}
+	eveningDate = "2026-12-21"
+	jsonOut = false
+	defer func() {
+		cfg = nil
+		eveningDate = ""
+		jsonOut = false
+	}()
+
+	out, err := captureStdout(t, func() error {
+		return eveningCmd.RunE(eveningCmd, nil)
+	})
+	if err != nil {
+		t.Fatalf("eveningCmd failed: %v", err)
+	}
+	if !strings.Contains(out, "PROJ-55") || !strings.Contains(out, "Done") {
+		t.Fatalf("expected evening CLI Jira hygiene reminder mentioning PROJ-55 and Done, got:\n%s", out)
+	}
+}

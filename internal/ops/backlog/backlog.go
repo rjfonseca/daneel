@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 // BacklogItem represents a single task in the active backlog.
@@ -24,10 +27,7 @@ type BacklogReport struct { //nolint:revive
 
 // GetActiveBacklog parses the active backlog section from the weekly summary document.
 func GetActiveBacklog(vaultRoot string) (*BacklogReport, error) {
-	sumarioPath := filepath.Join(vaultRoot, "notes", "carreira", "sumario-semanal-atividades-impactos-2026.md")
-	if _, err := os.Stat(sumarioPath); os.IsNotExist(err) {
-		sumarioPath = filepath.Join(vaultRoot, "meta", "carreira", "sumario-semanal-atividades-impactos-2026.md")
-	}
+	sumarioPath := filepath.Join(vaultRoot, filepath.FromSlash(config.WeeklySummaryPath(vaultRoot, time.Now().Year())))
 	data, err := os.ReadFile(sumarioPath) //nolint:gosec // intentional
 	if err != nil {
 		return nil, err

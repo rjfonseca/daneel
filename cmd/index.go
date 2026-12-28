@@ -9,33 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/daemon"
 	"github.com/rjfonseca/daneel/internal/search"
 )
 
 var newEmbedderFromConfig = search.NewEmbedderFromConfig
-
-func resolveEmbeddingsEnabled(cmd *cobra.Command, flagName string, flagValue bool, cfg *config.Config) bool {
-	if cmd != nil && cmd.Flags().Changed(flagName) {
-		return flagValue
-	}
-	if cfg == nil {
-		return false
-	}
-	return cfg.Embeddings.Enabled && !strings.EqualFold(strings.TrimSpace(cfg.Embeddings.Provider), "none")
-}
-
-func effectiveEmbeddingsConfig(cmd *cobra.Command, flagName string, flagValue bool, cfg *config.Config) config.EmbeddingsConfig {
-	if cfg == nil {
-		return config.EmbeddingsConfig{}
-	}
-	embCfg := cfg.Embeddings
-	if cmd != nil && cmd.Flags().Changed(flagName) && flagValue && !strings.EqualFold(strings.TrimSpace(embCfg.Provider), "none") {
-		embCfg.Enabled = true
-	}
-	return embCfg
-}
 
 var (
 	indexForce      bool
@@ -47,7 +25,7 @@ var (
 
 var indexCmd = &cobra.Command{
 	Use:   "index [path]",
-	Short: "Indexes the entire vault, or a specific file or directory",
+	Short: "Incrementally indexes the vault, or a specific file or directory (lexical FTS5 by default)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		engine, err := search.Open(cfg.DBPath, cfg.VaultPath)
@@ -56,12 +34,18 @@ var indexCmd = &cobra.Command{
 		}
 		defer engine.Close() //nolint:errcheck,gosec // fully read or safe to ignore
 
+		var (
+			hasPathArg    bool
+			targetRelPath string
+			targetIsDir   bool
+		)
+
 		if len(args) == 0 {
 			if verbose {
 				if indexForce {
 					fmt.Println("🔄 Reindexing entire Vault (force=true)...")
 				} else {
-					fmt.Println("🔄 Indexing entire Vault...")
+					fmt.Println("🔄 Incrementally indexing Vault...")
 				}
 			}
 			dirs := cfg.GetIndexedDirs()
@@ -75,6 +59,7 @@ var indexCmd = &cobra.Command{
 				fmt.Printf("Indexed Vault: %d new notes, %d updated.\n", idx, upd)
 			}
 		} else {
+			hasPathArg = true
 			targetPath := args[0]
 			absPath, err := filepath.Abs(targetPath)
 			if err != nil {
@@ -86,6 +71,7 @@ var indexCmd = &cobra.Command{
 				relPath = targetPath // fallback
 			}
 			relPath = filepath.ToSlash(relPath)
+			targetRelPath = relPath
 
 			info, err := os.Stat(absPath)
 			if err != nil {
@@ -93,10 +79,11 @@ var indexCmd = &cobra.Command{
 			}
 
 			if info.IsDir() {
+				targetIsDir = true
 				if verbose {
-					fmt.Printf("🔄 Indexing directory %s...\n", relPath)
+					fmt.Printf("🔄 Indexing directory %s (force=%v)...\n", relPath, indexForce)
 				}
-				idx, upd, err := engine.IndexVault(cmd.Context(), []string{relPath}, true)
+				idx, upd, err := engine.IndexVault(cmd.Context(), []string{relPath}, indexForce)
 				if err != nil {
 					return err
 				}
@@ -124,33 +111,59 @@ var indexCmd = &cobra.Command{
 			}
 		}
 
-		if resolveEmbeddingsEnabled(cmd, "embed", indexEmbed, cfg) {
-			embCfg := effectiveEmbeddingsConfig(cmd, "embed", indexEmbed, cfg)
-			embedder, err := newEmbedderFromConfig(embCfg)
-			if err != nil {
-				return fmt.Errorf("failed to initialize embedder: %w", err)
-			}
-			if embedder == nil {
-				fmt.Fprintln(os.Stderr, "Embeddings are disabled in configuration; skipping vector indexing.")
+		// Embeddings generation is strictly opt-in via --embed so day-to-day CLI indexing stays fast and lexical.
+		if indexEmbed {
+			if cfg == nil || strings.EqualFold(strings.TrimSpace(cfg.Embeddings.Provider), "none") {
+				fmt.Fprintln(os.Stderr, "Embeddings provider is 'none'; skipping vector indexing.")
 			} else {
-				defer embedder.Close() //nolint:errcheck,gosec
-				embeddedCount, err := engine.EmbedPendingChunks(
-					cmd.Context(),
-					embedder,
-					indexEmbedScope,
-					indexBatchSize,
-					indexEmbedLimit,
-					func(done, total int) {
-						fmt.Fprintf(os.Stderr, "\r🧠 Embedding chunks: %d/%d", done, total)
-					},
-				)
-				if embeddedCount > 0 {
-					fmt.Fprintln(os.Stderr)
-				}
+				embCfg := cfg.Embeddings
+				embCfg.Enabled = true
+				embedder, err := newEmbedderFromConfig(embCfg)
 				if err != nil {
-					return fmt.Errorf("failed to embed pending chunks: %w", err)
+					return fmt.Errorf("failed to initialize embedder: %w", err)
 				}
-				fmt.Printf("Embedded %d chunks (%s).\n", embeddedCount, embedder.Model())
+				if embedder == nil {
+					fmt.Fprintln(os.Stderr, "Embeddings are disabled in configuration; skipping vector indexing.")
+				} else {
+					defer embedder.Close() //nolint:errcheck,gosec
+					progress := func(done, total int) {
+						fmt.Fprintf(os.Stderr, "\r🧠 Embedding chunks: %d/%d", done, total)
+					}
+					var embeddedCount int
+					if hasPathArg {
+						embeddedCount, err = engine.EmbedPendingChunksForPath(
+							cmd.Context(),
+							embedder,
+							targetRelPath,
+							targetIsDir,
+							indexBatchSize,
+							indexEmbedLimit,
+							progress,
+						)
+					} else {
+						scopes := cfg.GetEmbeddingScopes()
+						if cmd.Flags().Changed("scope") {
+							scopes = []string{indexEmbedScope}
+						}
+						embeddedCount, err = engine.EmbedPendingChunksWithOptions(
+							cmd.Context(),
+							embedder,
+							search.EmbedOptions{
+								Scopes:     scopes,
+								BatchSize:  indexBatchSize,
+								Limit:      indexEmbedLimit,
+								ProgressFn: progress,
+							},
+						)
+					}
+					if embeddedCount > 0 {
+						fmt.Fprintln(os.Stderr)
+					}
+					if err != nil {
+						return fmt.Errorf("failed to embed pending chunks: %w", err)
+					}
+					fmt.Printf("Embedded %d chunks (%s).\n", embeddedCount, embedder.Model())
+				}
 			}
 		}
 
@@ -164,10 +177,10 @@ var indexCmd = &cobra.Command{
 }
 
 func init() {
-	indexCmd.Flags().BoolVarP(&indexForce, "force", "f", false, "Force full reindexing of all notes regardless of timestamp")
-	indexCmd.Flags().BoolVar(&indexEmbed, "embed", false, "Compute and store vector embeddings for pending chunks")
-	indexCmd.Flags().StringVar(&indexEmbedScope, "scope", "all", "Scope filter for chunk embedding (all, tech, meta, daily, inbox, sources, public)")
+	indexCmd.Flags().BoolVarP(&indexForce, "force", "f", false, "Force full reindexing regardless of modification timestamp")
+	indexCmd.Flags().BoolVar(&indexEmbed, "embed", false, "Explicitly compute vector embeddings for pending chunks (scoped to path if provided)")
+	indexCmd.Flags().StringVar(&indexEmbedScope, "scope", "all", "Scope filter for batch chunk embedding when no path is given (all, tech, meta, daily, inbox, sources, public)")
 	indexCmd.Flags().IntVar(&indexBatchSize, "batch-size", 64, "Batch size for vector embedding generation")
-	indexCmd.Flags().IntVar(&indexEmbedLimit, "embed-limit", 0, "Maximum number of pending chunks to embed (0 = unlimited)")
+	indexCmd.Flags().IntVar(&indexEmbedLimit, "embed-limit", 0, "Maximum number of pending chunks to embed per run (0 = unlimited)")
 	RootCmd.AddCommand(indexCmd)
 }

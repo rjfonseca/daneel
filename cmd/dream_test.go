@@ -68,7 +68,7 @@ func TestDreamCmd_StatsAndSynthesize(t *testing.T) {
 	}
 
 	// Verify evolution log was written and reflects the induced synthesis
-	evoPath := filepath.Join(tempVault, "meta", "guias", "agente-evolucao.md")
+	evoPath := filepath.Join(tempVault, "meta", "guides", "agent-evolution.md")
 	data, err := os.ReadFile(evoPath) //nolint:gosec
 	if err != nil {
 		t.Fatalf("expected evolution log at %s, got error: %v", evoPath, err)
@@ -216,12 +216,12 @@ func TestDreamCmd_FinOpsIntegration(t *testing.T) {
 		t.Fatalf("expected recorded run for routine 'dream', got nil")
 	}
 
-	dashPath := filepath.Join(tempVault, "meta", "dashboard-metricas.md")
+	dashPath := filepath.Join(tempVault, "meta", "metrics-dashboard.md")
 	dashData, err := os.ReadFile(dashPath)
 	if err != nil {
 		t.Fatalf("failed to read dashboard: %v", err)
 	}
-	if !strings.Contains(string(dashData), "## 💰 5. Telemetria Operacional, Custos de IA (FinOps) & Uso do Vault") { //nolint:misspell
+	if !strings.Contains(string(dashData), "## 💰 5. Operational Telemetry, AI FinOps & Vault Usage") {
 		t.Errorf("expected dashboard to contain Section 5 FinOps, got:\n%s", string(dashData))
 	}
 }

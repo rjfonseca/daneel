@@ -157,7 +157,7 @@ func init() {
 	workspaceCmd.Flags().StringVar(&wsRoot, "root", "", "Workspace directory path (default: ~/Work)")
 	workspaceCmd.Flags().BoolVar(&wsSyncClean, "sync-clean", true, "Execute automatic git pull on clean repositories on main/master")
 	workspaceCmd.Flags().StringVar(&wsInactivityThreshold, "inactivity-threshold", "48h", "Inactivity duration before resetting clean feature branches to main/master (e.g. 48h, 24h, 2d)")
-	workspaceCmd.Flags().BoolVar(&wsWriteMOC, "write", true, "Automatically write moc-workspace-work.md file to notes/organizacao/")
+	workspaceCmd.Flags().BoolVar(&wsWriteMOC, "write", true, "Automatically write moc-workspace-work.md file to notes/organization/")
 	workspaceCmd.Flags().StringVarP(&wsOutput, "output", "o", "", "Custom output path for the MOC")
 	RootCmd.AddCommand(workspaceCmd)
 }

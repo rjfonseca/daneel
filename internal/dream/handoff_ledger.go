@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/safefile"
 )
 
@@ -92,7 +93,12 @@ func handoffStatePath(vaultRoot string) string {
 
 // AppendHandoffEvent appends an event to .daneel/cache/handoff_events.jsonl and prunes entries older than 30 days.
 func AppendHandoffEvent(vaultRoot string, ev HandoffEvent) error {
-	now := time.Now()
+	return AppendHandoffEventAt(vaultRoot, ev, time.Now())
+}
+
+// AppendHandoffEventAt appends an event using now as the reference clock for
+// default timestamps and 30-day retention pruning.
+func AppendHandoffEventAt(vaultRoot string, ev HandoffEvent, now time.Time) error {
 	var ts time.Time
 	if strings.TrimSpace(ev.Timestamp) == "" {
 		ts = now
@@ -204,7 +210,7 @@ func ResolveLastMorningHandoff(vaultRoot, refDate string, now time.Time) time.Ti
 		}
 	}
 
-	dailyDir := filepath.Join(vaultRoot, "daily")
+	dailyDir := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)))
 	if entries, err := os.ReadDir(dailyDir); err == nil {
 		var names []string
 		for _, e := range entries {
@@ -481,9 +487,9 @@ func BuildDreamHandoffEvent(date string, report *FullDreamReport) HandoffEvent {
 	return ev
 }
 
-// AppendCognitiveEvolutionLog appends a chronological cognitive closure or action entry to meta/guias/agente-evolucao.md.
+// AppendCognitiveEvolutionLog appends a chronological cognitive closure or action entry to the resolved evolution log path.
 func AppendCognitiveEvolutionLog(vaultRoot string, ev HandoffEvent) error {
-	logPath := filepath.Join(vaultRoot, "meta", "guias", "agente-evolucao.md")
+	logPath := filepath.Join(vaultRoot, filepath.FromSlash(config.EvolutionLogPath(vaultRoot)))
 	if err := os.MkdirAll(filepath.Dir(logPath), 0750); err != nil {
 		return fmt.Errorf("create evolution log dir: %w", err)
 	}

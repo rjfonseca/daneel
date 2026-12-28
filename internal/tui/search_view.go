@@ -99,7 +99,7 @@ func (v *SearchView) EnsureLoaded() tea.Cmd {
 func (v *SearchView) LoadAsync() tea.Cmd {
 	query := strings.TrimSpace(v.searchInput.Value())
 	if query == "" {
-		query = "arquitetura OR sistemas OR staff OR kubernetes"
+		query = "architecture OR systems OR staff OR kubernetes"
 	}
 	scope := v.selectedScope
 	backend := v.backend
@@ -313,10 +313,10 @@ func (v *SearchView) Update(msg tea.Msg) (*SearchView, tea.Cmd) {
 		}
 
 	case tea.MouseMsg:
-		// O TopRow ocupa as linhas 2, 3 e 4 (pois a SearchBox tem borda e 3 linhas de altura).
-		// Os botões (pills) ficam centralizados verticalmente na linha 3.
+		// TopRow occupies rows 2, 3, and 4 (SearchBox has a border and 3 lines of height).
+		// Pill buttons are centered vertically on row 3.
 		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && msg.Y >= 2 && msg.Y <= 4 {
-			// Calculator larguras para descobrir onde o usuário clicou
+			// Calculate widths to determine which control the user clicked.
 			searchBoxW := lipgloss.Width(v.styles.SearchBox.Render(v.searchInput.View()))
 			modeBadge := lipgloss.NewStyle().Background(v.styles.Theme.SurfaceLight).Foreground(v.styles.Theme.TextMuted).Bold(true).Padding(0, 1).Render("NORMAL (/ search)")
 			if v.inputMode {
@@ -411,7 +411,7 @@ func (v *SearchView) Update(msg tea.Msg) (*SearchView, tea.Cmd) {
 func (v *SearchView) performSearch() {
 	query := strings.TrimSpace(v.searchInput.Value())
 	if query == "" {
-		query = "arquitetura OR sistemas OR staff OR kubernetes"
+		query = "architecture OR systems OR staff OR kubernetes"
 	}
 
 	if v.backend != nil {

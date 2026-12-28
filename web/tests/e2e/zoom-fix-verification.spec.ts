@@ -10,7 +10,7 @@ test.describe('Cosmic Zoom Fix Verification', () => {
   test('Applies full proportional zoom when clicking nebula label and constellation note', async ({ page }) => {
     test.setTimeout(90000);
 
-    // 1. Carrega aplicação e aguarda estabilização
+    // 1. Load application and wait for stabilization
     await page.goto('/');
     await page.waitForSelector('[data-testid="cosmic-loading-overlay"]', { state: 'detached', timeout: 30000 }).catch(() => {});
     await page.waitForFunction(() => {
@@ -20,13 +20,13 @@ test.describe('Cosmic Zoom Fix Verification', () => {
     }, { timeout: 20000 });
     await page.waitForTimeout(1000);
 
-    // 2. PARTE 1: Clique Físico na Label de uma Nebulosa
+    // 2. PART 1: Physical click on a nebula label
     const targetBox = await page.evaluate(() => {
       const ctx = window.__sigmaContext;
       const boxes = ctx?.frameCalloutBoxes || [];
-      const arq = boxes.find((b) => b.isCategory && b.category?.includes('architecture'));
+      const arch = boxes.find((b) => b.isCategory && b.category?.includes('architecture'));
       const fallback = boxes.find((b) => b.isCategory);
-      const chosen = arq || fallback;
+      const chosen = arch || fallback;
       return chosen ? {
         category: chosen.category,
         nodeId: chosen.nodeId,
@@ -41,11 +41,11 @@ test.describe('Cosmic Zoom Fix Verification', () => {
     const initialRatio = await page.evaluate(() => window.__sigmaInstance!.getCamera().ratio);
     expect(initialRatio).toBe(1);
 
-    // Clica fisicamente no centro da caixa do rótulo da nebulosa
+    // Click physically at the center of the nebula label callout box
     await page.mouse.click(targetBox!.centerX, targetBox!.centerY);
     await page.waitForTimeout(1800);
 
-    // Mede métricas da nebulosa focada
+    // Measure focused nebula framing metrics
     const nebulaMetrics = await page.evaluate((catId: string) => {
       const sigma = window.__sigmaInstance!;
       const graph = sigma.getGraph();
@@ -86,16 +86,16 @@ test.describe('Cosmic Zoom Fix Verification', () => {
     expect(nebulaMetrics.ratio).toBeLessThanOrEqual(0.25);
     expect(nebulaMetrics.ratio).toBeGreaterThanOrEqual(0.020);
     expect(nebulaMetrics.focusedSector).toBeTruthy();
-    // Aglomerado ocupa espaço nobre da tela (mais de 60% de largura ou altura)
+    // Cluster fills a prominent portion of the screen (> 60% width or height)
     expect(Math.max(nebulaMetrics.widthPct, nebulaMetrics.heightPct)).toBeGreaterThanOrEqual(60);
 
-    // Screenshot da nebulosa com enquadramento de tela inteira
+    // Screenshot of full-screen framed nebula
     await page.screenshot({
       path: path.join(artifactDir, 'nebula_label_click_zoomed_full.png'),
     });
 
-    // 3. PARTE 2: Clique em Nota da Constelação
-    // Clica no botão de retornar para a galáxia
+    // 3. PART 2: Click a constellation note
+    // Click "Return to Full Galaxy" button
     const returnBtn = page.getByRole('button', { name: /Return to Full Galaxy/i });
     await expect(returnBtn).toBeVisible();
     await returnBtn.click();
@@ -105,7 +105,7 @@ test.describe('Cosmic Zoom Fix Verification', () => {
     const testNoteId = 'notes/architecture/note-0.md';
     console.log('Testing Note Constellation Zoom on:', testNoteId);
 
-    // Clica na nota para abrir constelação e drawer
+    // Click the note to open constellation isolation and drawer
     await page.evaluate((nodeId: string) => {
       window.__sigmaInstance!.emit('clickNode', { node: nodeId });
     }, testNoteId);
@@ -113,7 +113,7 @@ test.describe('Cosmic Zoom Fix Verification', () => {
     await expect(page).toHaveURL(/#note=notes%2Farchitecture%2Fnote-0\.md/);
     await page.waitForTimeout(2000);
 
-    // Mede métricas da constelação focada na tela
+    // Measure focused constellation metrics on screen
     const noteMetrics = await page.evaluate((nodeId: string) => {
       const sigma = window.__sigmaInstance!;
       const graph = sigma.getGraph();
@@ -165,7 +165,7 @@ test.describe('Cosmic Zoom Fix Verification', () => {
     expect(Math.abs(noteMetrics.selectedX - noteMetrics.expectedCenterX)).toBeLessThanOrEqual(25);
     expect(Math.abs(noteMetrics.selectedY - noteMetrics.expectedCenterY)).toBeLessThanOrEqual(25);
 
-    // Screenshot da constelação íntima com drawer aberto
+    // Screenshot of intimate constellation zoom with open drawer
     await page.screenshot({
       path: path.join(artifactDir, 'note_constellation_intimate_zoom.png'),
     });

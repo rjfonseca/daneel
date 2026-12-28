@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/ops/clone"
 )
 
@@ -26,7 +27,7 @@ var cloneCmd = &cobra.Command{
 
 Clones a Git repository into a canonical path (~/Work/<host>/<org>/<repo>).
 Statically analyzes technology stacks, local build commands, and documentation,
-then proactively generates or updates a technical note in notes/sistemas/ and Maps of Content (MOCs).
+then proactively generates or updates a technical note in notes/systems/ and Maps of Content (MOCs).
 
 Usage Examples:
   $ daneel clone git@github.com:charmbracelet/lipgloss.git
@@ -96,7 +97,7 @@ Usage Examples:
 			fmt.Printf("%s System technical note registered:\n", passStyle.Render("📝 [Second Brain]"))
 			fmt.Printf("   • Technical Note: %s\n", pathStyle.Render(res.VaultNotePath))
 			if res.MOCUpdated {
-				fmt.Printf("   • MOC Updated:    %s\n", pathStyle.Render("notes/sistemas/moc-sistemas.md"))
+				fmt.Printf("   • MOC Updated:    %s\n", pathStyle.Render(config.SystemsMOCPath(cfg.VaultPath)))
 			}
 			if res.Indexed {
 				fmt.Printf("   • Search FTS5:    %s\n", passStyle.Render("Instantly indexed in SQLite"))

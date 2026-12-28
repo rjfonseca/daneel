@@ -95,8 +95,8 @@ func TestMetacognition_KnowledgeSynthesisInduction(t *testing.T) {
 	}
 
 	content := string(data)
-	if !strings.Contains(content, "type: sintese") {
-		t.Errorf("expected synthesis to have OKF type: sintese, got content:\n%s", content)
+	if !strings.Contains(content, "type: synthesis") {
+		t.Errorf("expected synthesis to have OKF type: synthesis, got content:\n%s", content)
 	}
 }
 
@@ -122,19 +122,19 @@ func TestMetacognition_EvolutionLogAndDashboard(t *testing.T) {
 			Insights: []MetacognitiveInsight{
 				{
 					Category:        "synthesis",
-					Observation:     "Conexão cruzada estabelecida entre Kafka e Billing",
-					Impact:          "Novas oportunidades arquiteturais mapeadas",
-					SuggestedAction: "Revisar nota de síntese induzida",
+					Observation:     "Cross-domain connection established between Kafka and Billing",
+					Impact:          "New architectural opportunities mapped",
+					SuggestedAction: "Review induced synthesis note",
 				},
 			},
 			Syntheses: []SynthesisDraft{
 				{
-					Title:       "Síntese: Kafka e Billing",
-					Slug:        "sintese-kafka-billing",
-					CreatedPath: "notes/sinteses/sintese-kafka-billing.md",
+					Title:       "Synthesis: Kafka and Billing",
+					Slug:        "kafka-billing-synthesis",
+					CreatedPath: "notes/syntheses/kafka-billing-synthesis.md",
 				},
 			},
-			EvolutionLogPath: "meta/guias/agente-evolucao.md",
+			EvolutionLogPath: "meta/guides/agent-evolution.md",
 			InputTokens:      15000,
 			CacheReadTokens:  3000,
 			OutputTokens:     1200,
@@ -149,45 +149,45 @@ func TestMetacognition_EvolutionLogAndDashboard(t *testing.T) {
 		t.Fatalf("AppendEvolutionLog failed: %v", err)
 	}
 
-	logPath := filepath.Join(tempVault, "meta", "guias", "agente-evolucao.md")
+	logPath := filepath.Join(tempVault, "meta", "guides", "agent-evolution.md")
 	data, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("failed to read evolution log: %v", err)
 	}
 
 	logContent := string(data)
-	if !strings.Contains(logContent, "Diário de Evolução do Agente") {
+	if !strings.Contains(logContent, "Agent Evolution Log") {
 		t.Errorf("expected evolution log header, got:\n%s", logContent)
 	}
 	if !strings.Contains(logContent, "120ms") {
 		t.Errorf("expected evolution log to record duration 120ms, got:\n%s", logContent)
 	}
-	if !strings.Contains(logContent, "Sínteses Ativas Induzidas") {
+	if !strings.Contains(logContent, "Induced Active Syntheses") {
 		t.Errorf("expected evolution log to mention syntheses, got:\n%s", logContent)
 	}
-	if !strings.Contains(logContent, "FinOps & Consumo de IA") || !strings.Contains(logContent, "15000 in") {
+	if !strings.Contains(logContent, "FinOps & AI Consumption") || !strings.Contains(logContent, "15000 in") {
 		t.Errorf("expected evolution log to contain FinOps token metrics, got:\n%s", logContent)
 	}
 
-	// 2. Test UpdateDashboardMetricas
-	if err := UpdateDashboardMetricas(tempVault, report, 80); err != nil {
+	// 2. Test UpdateMetricsDashboard
+	if err := UpdateMetricsDashboard(tempVault, report, 80); err != nil {
 		t.Fatal(err)
 	}
-	dashPath := filepath.Join(tempVault, "meta", "dashboard-metricas.md")
+	dashPath := filepath.Join(tempVault, "meta", "metrics-dashboard.md")
 	dashData, err := os.ReadFile(dashPath)
 	if err != nil {
 		t.Fatalf("failed to read dashboard: %v", err)
 	}
 
 	dashContent := string(dashData)
-	if !strings.Contains(dashContent, "## 🧠 4. Metacognição & Evolução Autônoma do Agente") {
-		t.Errorf("expected dashboard to contain section 4 Metacognição, got:\n%s", dashContent)
+	if !strings.Contains(dashContent, "## 🧠 4. Metacognition & Autonomous Agent Evolution") {
+		t.Errorf("expected dashboard to contain section 4 Metacognition, got:\n%s", dashContent)
 	}
-	if !strings.Contains(dashContent, "Tempo Total do Ciclo:** 120ms") {
+	if !strings.Contains(dashContent, "Total Cycle Time:** 120ms") {
 		t.Errorf("expected dashboard to contain cycle duration, got:\n%s", dashContent)
 	}
-	if !strings.Contains(dashContent, "## 💰 5. Telemetria Operacional, Custos de IA (FinOps) & Uso do Vault") {
-		t.Errorf("expected dashboard to contain section 5 FinOps & Uso do Vault, got:\n%s", dashContent)
+	if !strings.Contains(dashContent, "## 💰 5. Operational Telemetry, AI FinOps & Vault Usage") {
+		t.Errorf("expected dashboard to contain section 5 FinOps & Vault Usage, got:\n%s", dashContent)
 	}
 }
 
@@ -211,8 +211,251 @@ func TestMetacognition_SkipsNoOpEvolutionLog(t *testing.T) {
 		t.Fatalf("AppendEvolutionLog failed: %v", err)
 	}
 
-	logPath := filepath.Join(tempVault, "meta", "guias", "agente-evolucao.md")
+	logPath := filepath.Join(tempVault, "meta", "guides", "agent-evolution.md")
 	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
 		t.Fatalf("expected no-op cycle not to create/append %s", logPath)
 	}
+}
+
+func TestUpdateMetricsDashboard_PopulatesArchetypePercentages(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	tempVault := t.TempDir()
+	dailyDir := filepath.Join(tempVault, "daily")
+	if err := os.MkdirAll(dailyDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	dailyContent := `---
+type: daily
+tempo-A_Estrategico: 1.0
+tempo-B_ImpactoLocal: 0.5
+tempo-C_GlueWork: 0.67
+tempo-E_Overhead: 3.5
+---
+# 2026-12-22
+`
+	if err := os.WriteFile(filepath.Join(dailyDir, "2026-12-22.md"), []byte(dailyContent), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ta, err := AnalyzeTemporalWindow(tempVault, "2026-12-22", 7)
+	if err != nil {
+		t.Fatalf("AnalyzeTemporalWindow failed: %v", err)
+	}
+
+	report := &FullDreamReport{
+		Date:             "2026-12-22",
+		GeneratedAt:      time.Now().Format(time.RFC3339),
+		TemporalAnalysis: ta,
+	}
+	if err := UpdateMetricsDashboard(tempVault, report, 10); err != nil {
+		t.Fatalf("UpdateMetricsDashboard failed: %v", err)
+	}
+
+	dashData, err := os.ReadFile(filepath.Join(tempVault, "meta", "metrics-dashboard.md"))
+	if err != nil {
+		t.Fatalf("read dashboard failed: %v", err)
+	}
+	dash := string(dashData)
+	if !strings.Contains(dash, "5.7h") {
+		t.Errorf("expected dashboard to contain %q, got:\n%s", "5.7h", dash)
+	}
+	wantByCode := map[string]string{
+		"[A]": "17.6%",
+		"[B]": "8.8%",
+		"[C]": "11.8%",
+		"[E]": "61.7%",
+	}
+	for code, pct := range wantByCode {
+		found := false
+		for _, line := range strings.Split(dash, "\n") {
+			if strings.Contains(line, "**"+code) {
+				found = true
+				if !strings.Contains(line, pct) {
+					t.Errorf("expected %s line to contain %q, got: %s", code, pct, line)
+				}
+				if strings.Contains(line, "0.0%") {
+					t.Errorf("expected non-zero percentage on %s line, got: %s", code, line)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("expected dashboard line for %s, got:\n%s", code, dash)
+		}
+	}
+}
+
+func TestDiscoverEmergingConcepts_FiltersNoiseAndLongProse(t *testing.T) {
+	tempVault := t.TempDir()
+	dailyDir := filepath.Join(tempVault, "daily")
+	_ = os.MkdirAll(dailyDir, 0750)
+	content := `# 2026-12-23
+
+## 🧠 Conhecimento & Descobertas
+- **Event Sourcing**: pattern for append-only state transitions across distributed services
+- Lock-Free RingBuffer
+- lock-free ringbuffer
+- [x] Read blog post about queues
+- [ ] Check benchmark numbers later
+- https://example.com/some/very/long/documentation/path
+- [aqui](https://example.com/doc)
+- This is a very long free-form prose sentence explaining what happened during the afternoon debugging session with [some external link](https://example.com/long) and lots of trailing context
+`
+	_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-23.md"), []byte(content), 0600)
+
+	concepts := DiscoverEmergingConcepts(tempVault, "2026-12-23")
+	if len(concepts) != 2 {
+		t.Fatalf("expected exactly 2 clean concepts, got %d: %+v", len(concepts), concepts)
+	}
+	if concepts[0].Title != "Event Sourcing" {
+		t.Errorf("expected first concept 'Event Sourcing', got %q", concepts[0].Title)
+	}
+	if concepts[1].Title != "Lock-Free RingBuffer" {
+		t.Errorf("expected second concept 'Lock-Free RingBuffer', got %q", concepts[1].Title)
+	}
+}
+
+func TestInduceKnowledgeSyntheses_CapsSlugLengthAndDeduplicates(t *testing.T) {
+	tempVault := t.TempDir()
+	sintesesDir := filepath.Join(tempVault, "notes", "sinteses")
+	_ = os.MkdirAll(sintesesDir, 0750)
+
+	report := &FullDreamReport{
+		Date: "2026-12-23",
+		EmergingConcepts: []EmergingConcept{
+			{
+				Title:   "Arquitetura de Observabilidade Distribuída: \"Métricas\" e Telemetria Avançada",
+				Context: "Notes on distributed observability.",
+			},
+		},
+		TemporalAnalysis: &TemporalWindowData{
+			TopSystems: []string{"kafka-producer (3)", "billing-gateway (2)"},
+		},
+	}
+
+	drafts1, err := InduceKnowledgeSyntheses(tempVault, report, true, false)
+	if err != nil {
+		t.Fatalf("first InduceKnowledgeSyntheses failed: %v", err)
+	}
+	if len(drafts1) != 2 {
+		t.Fatalf("expected 2 drafts, got %d: %+v", len(drafts1), drafts1)
+	}
+	if len(drafts1[0].Slug) > 60 {
+		t.Errorf("expected concept slug <= 60 chars, got %d (%q)", len(drafts1[0].Slug), drafts1[0].Slug)
+	}
+	if strings.HasSuffix(drafts1[0].Slug, "-") {
+		t.Errorf("slug must not end with hyphen: %q", drafts1[0].Slug)
+	}
+	wantPairSlug := "billing-gateway-kafka-producer-interoperability"
+	if drafts1[1].Slug != wantPairSlug {
+		t.Errorf("expected canonical pair slug %q, got %q", wantPairSlug, drafts1[1].Slug)
+	}
+
+	// Verify YAML title is safely quoted (contains quotes/colon)
+	firstBytes, err := os.ReadFile(filepath.Join(tempVault, drafts1[0].CreatedPath))
+	if err != nil {
+		t.Fatalf("read first synthesis failed: %v", err)
+	}
+	if !strings.Contains(string(firstBytes), `title: "`) || strings.Contains(string(firstBytes), `""Métricas""`) {
+		t.Errorf("expected properly escaped YAML title, got:\n%s", string(firstBytes))
+	}
+
+	// Re-run with updated mention counts -> must NOT create duplicate files
+	report.TemporalAnalysis.TopSystems = []string{"billing-gateway (7)", "kafka-producer (5)"}
+	drafts2, err := InduceKnowledgeSyntheses(tempVault, report, true, false)
+	if err != nil {
+		t.Fatalf("second InduceKnowledgeSyntheses failed: %v", err)
+	}
+	for _, d := range drafts2 {
+		if d.CreatedPath != "" {
+			t.Errorf("expected no duplicate synthesis file on rerun, got CreatedPath=%q", d.CreatedPath)
+		}
+	}
+
+	entries, _ := os.ReadDir(sintesesDir)
+	if len(entries) != 2 {
+		t.Fatalf("expected exactly 2 synthesis files in notes/sinteses, got %d", len(entries))
+	}
+}
+
+func TestSyncMOCs_IdempotentWithBracketedTitles(t *testing.T) {
+	tempVault := t.TempDir()
+	sintesesDir := filepath.Join(tempVault, "notes", "sinteses")
+	_ = os.MkdirAll(sintesesDir, 0750)
+	_ = os.WriteFile(
+		filepath.Join(sintesesDir, "sample-note.md"),
+		[]byte("# 🌐 Síntese: [API Gateway](https://example.com) e [Auth]\n"),
+		0600,
+	)
+
+	if _, err := SyncMOCs(tempVault, true); err != nil {
+		t.Fatalf("first SyncMOCs failed: %v", err)
+	}
+	if _, err := SyncMOCs(tempVault, true); err != nil {
+		t.Fatalf("second SyncMOCs failed: %v", err)
+	}
+
+	mocBytes, err := os.ReadFile(filepath.Join(sintesesDir, "moc-sinteses.md"))
+	if err != nil {
+		t.Fatalf("read moc-sinteses.md failed: %v", err)
+	}
+	moc := string(mocBytes)
+	if count := strings.Count(moc, "sample-note.md"); count != 1 {
+		t.Fatalf("expected sample-note.md referenced exactly once in moc-sinteses.md, got %d:\n%s", count, moc)
+	}
+	if strings.Contains(moc, "[[") || strings.Contains(moc, "[API Gateway](") {
+		t.Errorf("expected sanitized link title without nested brackets, got:\n%s", moc)
+	}
+}
+
+func TestSyncPeopleInteractionsFromDaily_EnglishAndLegacy(t *testing.T) {
+	t.Run("canonical English vault", func(t *testing.T) {
+		vault := t.TempDir()
+		peopleDir := filepath.Join(vault, "notes", "people")
+		dailyDir := filepath.Join(vault, "daily")
+		_ = os.MkdirAll(peopleDir, 0750)
+		_ = os.MkdirAll(dailyDir, 0750)
+
+		personPath := filepath.Join(peopleDir, "ada-lovelace.md")
+		_ = os.WriteFile(personPath, []byte("# Ada Lovelace\n\n## 🤝 Recent Interaction History\n"), 0600)
+		_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-24.md"), []byte("# Daily\n- Aligned with [Ada Lovelace](../notes/people/ada-lovelace.md) on API roadmap.\n"), 0600)
+
+		synced, err := SyncPeopleInteractionsFromDaily(vault, "2026-12-24")
+		if err != nil {
+			t.Fatalf("SyncPeopleInteractionsFromDaily failed: %v", err)
+		}
+		if len(synced) != 1 {
+			t.Fatalf("expected 1 synced person, got %v", synced)
+		}
+		updated, _ := os.ReadFile(personPath)
+		if !strings.Contains(string(updated), "[Daily Log](../../daily/2026-12-24.md)") {
+			t.Errorf("expected English Daily Log link, got:\n%s", string(updated))
+		}
+	})
+
+	t.Run("legacy Portuguese vault", func(t *testing.T) {
+		vault := t.TempDir()
+		peopleDir := filepath.Join(vault, "notes", "pessoas")
+		dailyDir := filepath.Join(vault, "daily")
+		_ = os.MkdirAll(peopleDir, 0750)
+		_ = os.MkdirAll(dailyDir, 0750)
+
+		personPath := filepath.Join(peopleDir, "alan-turing.md")
+		_ = os.WriteFile(personPath, []byte("# Alan Turing\n\n## 🤝 Histórico de Interações\n"), 0600)
+		_ = os.WriteFile(filepath.Join(dailyDir, "2026-12-24.md"), []byte("# Daily\n- Discussed design with [Alan Turing](../notes/pessoas/alan-turing.md).\n"), 0600)
+
+		synced, err := SyncPeopleInteractionsFromDaily(vault, "2026-12-24")
+		if err != nil {
+			t.Fatalf("SyncPeopleInteractionsFromDaily failed: %v", err)
+		}
+		if len(synced) != 1 {
+			t.Fatalf("expected 1 synced person, got %v", synced)
+		}
+		updated, _ := os.ReadFile(personPath)
+		if !strings.Contains(string(updated), "[Daily Log](../../daily/2026-12-24.md)") {
+			t.Errorf("expected Daily Log entry synced under legacy heading, got:\n%s", string(updated))
+		}
+	})
 }

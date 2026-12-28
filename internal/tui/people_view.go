@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	graphv1 "github.com/rjfonseca/daneel/api/v1"
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/ops/briefing"
 )
 
@@ -147,18 +148,15 @@ func briefingFromProto(resp *graphv1.GetPersonBriefingResponse) *briefing.Person
 	}
 }
 
-// Refresh reloads all people profiles from notes/pessoas/.
+// Refresh reloads all people profiles from the resolved people directory (notes/people/ or legacy fallback).
 func (v *PeopleView) Refresh() {
-	peopleDir := filepath.Join(v.vaultRoot, "notes", "pessoas")
-	if _, err := os.Stat(peopleDir); os.IsNotExist(err) {
-		peopleDir = filepath.Join(v.vaultRoot, "meta", "pessoas")
-	}
+	peopleDir := filepath.Join(v.vaultRoot, filepath.FromSlash(config.PeopleDir(v.vaultRoot)))
 	var items []personItem
 
 	entries, err := os.ReadDir(peopleDir)
 	if err == nil {
 		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || entry.Name() == "moc-pessoas.md" {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || config.IsPeopleMOC(entry.Name()) {
 				continue
 			}
 
@@ -276,7 +274,7 @@ func (v *PeopleView) View() string {
 		return "Loading 1:1 People Directory..."
 	}
 	if len(v.peopleList) == 0 {
-		return "No people profiles found in notes/pessoas/."
+		return "No people profiles found in notes/people/."
 	}
 
 	var listSB strings.Builder

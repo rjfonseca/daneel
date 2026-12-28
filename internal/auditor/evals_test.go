@@ -226,15 +226,15 @@ Configuração do gateway na versão v2.
 	}
 }
 
-func TestUpdateDashboardMetricasEvals(t *testing.T) {
+func TestUpdateMetricsDashboardEvals(t *testing.T) {
 	tempVault := t.TempDir()
 	metaDir := filepath.Join(tempVault, "meta")
 	_ = os.MkdirAll(metaDir, 0750)
 
-	initialDash := `# 🦅 Painel Central do Cérebro
-- Total de Entradas: 42 notas
+	initialDash := `# 🦅 Second Brain Central Dashboard
+- Total Entries: 42 notes
 `
-	dashPath := filepath.Join(metaDir, "dashboard-metricas.md")
+	dashPath := filepath.Join(metaDir, "metrics-dashboard.md")
 	_ = os.WriteFile(dashPath, []byte(initialDash), 0600)
 
 	report := &AgentEvalReport{
@@ -245,7 +245,7 @@ func TestUpdateDashboardMetricasEvals(t *testing.T) {
 		KnowledgeGaps:       2,
 	}
 
-	UpdateDashboardMetricasEvals(tempVault, report)
+	UpdateMetricsDashboardEvals(tempVault, report)
 
 	data, err := os.ReadFile(dashPath)
 	if err != nil {
@@ -253,10 +253,10 @@ func TestUpdateDashboardMetricasEvals(t *testing.T) {
 	}
 
 	content := string(data)
-	if !strings.Contains(content, "## 🤖 3. Telemetria de Agentes & Evals") {
+	if !strings.Contains(content, "## 🤖 3. Agent Telemetry & Evals") {
 		t.Errorf("expected dashboard to contain evals section, got:\n%s", content)
 	}
-	if !strings.Contains(content, "- **Missed Opportunities (Falha de Autonomia do Agente):** 2") {
+	if !strings.Contains(content, "- **Missed Opportunities (Agent Autonomy Gap):** 2") {
 		t.Errorf("expected dashboard to contain missed opportunities count, got:\n%s", content)
 	}
 }

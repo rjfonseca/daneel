@@ -45,7 +45,7 @@ Chosen option: **Option 2: Structural Markdown Chunker + `rembed` Pure-Go Embedd
 
 ### 3. `Embedder` Interface & `RembedEmbedder` (`internal/search/embedder.go`, `embedder_rembed.go`, `internal/config/config.go`)
 
-* Added `EmbeddingsConfig` (`Enabled: true`, `Provider: "rembed"`, `Model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"`, `Int8: false`, `QueryPrefix`, `DocPrefix`).
+* Added `EmbeddingsConfig` (updated 2026-12-24 to `Enabled: true`, `Provider: "rembed"`, `Model: "intfloat/multilingual-e5-base"`, `Int8: true`, `QueryPrefix: "query: "`, `DocPrefix: "passage: "`; originally `paraphrase-multilingual-MiniLM-L12-v2` with `Int8: false`).
 * `RembedEmbedder` wraps `*rembed.Embedder`, applies configured prefixes, and explicitly L2-normalizes every output vector (`normalizeL2`) so dot product equals cosine similarity.
 
 ### 4. Resumable Vector Indexing & Hybrid RRF Search (`internal/search/hybrid.go`)
@@ -64,3 +64,25 @@ Chosen option: **Option 2: Structural Markdown Chunker + `rembed` Pure-Go Embedd
 * **Positive**: Section-level hybrid retrieval resolves both exact technical tokens and conceptual/cross-lingual queries in pure Go with zero CGO or external services.
 * **Positive**: Unchanged sections retain their embeddings across incremental note edits, avoiding redundant inference.
 * **Negative**: Vector scanning performs an in-process linear scan over stored chunk blobs in the target scope, which is fast for thousands of personal/team chunks but may warrant approximate nearest-neighbor indexing if vaults grow to hundreds of thousands of chunks.
+
+## Amendment (2026-12-24): Migration to `intfloat/multilingual-e5-base` (`int8`) & Model-Space Isolation
+
+An empirical 100%-local retrieval benchmark on the real `second-brain` vault (`scope=tech`, 3,411 chunks, 40 queries: 20 `conceptual_pt`, 10 `cross_lingual`, 10 `exact_tech`, pure-Go `rembed v0.3.0`) replaced the initial `paraphrase-multilingual-MiniLM-L12-v2` default with `intfloat/multilingual-e5-base` (`int8: true`, `query_prefix: "query: "`, `doc_prefix: "passage: "`, 768d):
+
+| Mode | Hit@1 | Hit@3 | Hit@5 | Hit@10 | MRR@10 | `conceptual_pt` | `cross_lingual` | `exact_tech` | p50 | p95 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `BM25 (full)` | 25/40 (62.5%) | 30/40 (75.0%) | 31/40 (77.5%) | 33/40 (82.5%) | **0.687** | 0.557 | 0.700 | 0.933 | 51ms | 101ms |
+| `BM25 + MiniLM (full)` | 25/40 (62.5%) | **33/40 (82.5%)** | **35/40 (87.5%)** | **37/40 (92.5%)** | **0.730** | 0.595 | **0.729** | **1.000** | 65ms | 117ms |
+| `BM25 + e5-small int8 (full)` | 27/40 (67.5%) | 30/40 (75.0%) | 30/40 (75.0%) | 33/40 (82.5%) | **0.722** | 0.637 | 0.613 | **1.000** | 92ms | 218ms |
+| **`BM25 + e5-base int8 (full)`** | **29/40 (72.5%)** | 32/40 (80.0%) | 33/40 (82.5%) | 35/40 (87.5%) | **0.776** | **0.739** | 0.625 | **1.000** | 107ms | 231ms |
+
+### Rationale & Other Candidates Evaluated
+* **`intfloat/multilingual-e5-base` (`int8`, 768d, 1.1 GB, MIT)** delivered the highest MRR@10 (`0.776`, +0.046 vs MiniLM, +0.089 vs BM25) and Hit@1 (`72.5%`), driven by a large gain in conceptual PT-BR queries (`0.739` vs `0.595`) while keeping `VectorCache` RAM for curated scopes (5,855 chunks) at ~17.2 MB (~433.5 MB for 142k `sources` chunks).
+* **`paraphrase-multilingual-MiniLM-L12-v2` (fp32, 384d, 454 MB)** remains slightly stronger on PT→EN recall for ultra-short English-only notes (`cross_lingual` `0.729` vs `0.625`).
+* **`Qwen/Qwen3-Embedding-0.6B` (`int8`, 1024d, 1.2 GB)** measured ~2.55 chunks/s on laptop CPU (~22 min for 3.4k chunks, ~15.5h for `sources`) and hit OOM pressure under parallel load on 14 GB RAM.
+* **`BAAI/bge-m3`** lacked `model.safetensors` / shard index on Hugging Face and failed to load in `rembed v0.3.0`.
+* **`google/embeddinggemma-300m`** returned HTTP 401 (gated without `HF_TOKEN`).
+
+### Guardrails Added Alongside Migration
+* **Model-space isolation**: `dbHasEmbeddings`, `queryChunksVector`, and `VectorCache` filter by `model = ?` in addition to `dim = ?` (backed by `idx_chunks_model_scope_dim`), so incremental migrations never mix incompatible vector spaces.
+* **Explicit prefix overrides**: `applyEmbeddingsYAML` uses `*string` for `query_prefix` and `doc_prefix`, clearing stale default prefixes automatically when switching models without specifying prefixes.

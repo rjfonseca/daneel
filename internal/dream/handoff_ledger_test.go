@@ -12,13 +12,15 @@ import (
 
 func TestAppendAndAggregateHandoffWindow(t *testing.T) {
 	tempVault := t.TempDir()
-	base := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	base := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -3).Add(9 * time.Hour)
+	day1 := base.Format("2006-01-02")
+	day2 := base.Add(23 * time.Hour).Format("2006-01-02")
 
 	// Event before window (must be excluded)
 	if err := AppendHandoffEvent(tempVault, HandoffEvent{
 		Kind:         HandoffKindDreamCycle,
 		Timestamp:    base.Add(-1 * time.Hour).Format(time.RFC3339),
-		Date:         "2026-11-24",
+		Date:         day1,
 		FilesScanned: 90,
 		FixedLinks:   5,
 		BrokenLinks:  3,
@@ -31,7 +33,7 @@ func TestAppendAndAggregateHandoffWindow(t *testing.T) {
 	if err := AppendHandoffEvent(tempVault, HandoffEvent{
 		Kind:             HandoffKindDreamCycle,
 		Timestamp:        base.Add(2 * time.Hour).Format(time.RFC3339),
-		Date:             "2026-11-24",
+		Date:             day1,
 		FilesScanned:     100,
 		FixedLinks:       2,
 		BrokenLinks:      2,
@@ -48,7 +50,7 @@ func TestAppendAndAggregateHandoffWindow(t *testing.T) {
 	if err := AppendHandoffEvent(tempVault, HandoffEvent{
 		Kind:           HandoffKindEveningClosure,
 		Timestamp:      base.Add(9 * time.Hour).Format(time.RFC3339),
-		Date:           "2026-11-24",
+		Date:           day1,
 		Summary:        "Closed daily log with 6.5h and promoted architecture note",
 		Actions:        []string{"Created notes/arch/service-boundaries.md", "Updated telemetry"},
 		ResolvedAlerts: []string{"Pending skill refactoring"},
@@ -60,7 +62,7 @@ func TestAppendAndAggregateHandoffWindow(t *testing.T) {
 	if err := AppendHandoffEvent(tempVault, HandoffEvent{
 		Kind:         HandoffKindAgentAction,
 		Timestamp:    base.Add(10 * time.Hour).Format(time.RFC3339),
-		Date:         "2026-11-24",
+		Date:         day1,
 		Summary:      "Archived processed session transcripts",
 		InboxPending: []string{"open-question.md"},
 	}); err != nil {
@@ -71,7 +73,7 @@ func TestAppendAndAggregateHandoffWindow(t *testing.T) {
 	if err := AppendHandoffEvent(tempVault, HandoffEvent{
 		Kind:             HandoffKindDreamCycle,
 		Timestamp:        base.Add(23 * time.Hour).Format(time.RFC3339),
-		Date:             "2026-11-25",
+		Date:             day2,
 		FilesScanned:     105,
 		FixedLinks:       2,
 		BrokenLinks:      0,

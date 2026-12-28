@@ -9,8 +9,8 @@ The daemon tracks user context in memory via a thread-safe `Hub`:
 ```go
 type ActiveContext struct {
     Surface        Surface   // "web" | "tui" | "none"
-    ActiveNotePath string    // e.g. "notes/arquitetura/microservices.md"
-    FocusedDomain  string    // e.g. "notes/arquitetura" (alias: FocusedSector)
+    ActiveNotePath string    // e.g. "notes/architecture/microservices.md"
+    FocusedDomain  string    // e.g. "notes/architecture" (alias: FocusedSector)
     SelectedText   string    // Current text selection in viewport
     UpdatedAt      time.Time // Last heartbeat or interaction timestamp
 }

@@ -296,7 +296,7 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 	// 2. Layer 2: Strategic Radar & Staff Drift
 	startPhase2 := time.Now()
 	// Daily Telemetry
-	dailyFile := filepath.Join(e.vaultRoot, "daily", targetDate+".md")
+	dailyFile := filepath.Join(e.vaultRoot, filepath.FromSlash(config.DailyDir(e.vaultRoot)), targetDate+".md")
 	if data, err := os.ReadFile(dailyFile); err == nil { //nolint:gosec // intentional
 		fmRegex := regexp.MustCompile(`(?s)^---\s*\n(.*?)\n---\s*\n`)
 		if m := fmRegex.FindStringSubmatch(string(data)); len(m) > 1 {
@@ -310,11 +310,7 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 
 				totalH := 0.0
 				for _, arch := range archetypes {
-					key := fmt.Sprintf("tempo-%s", arch.ID)
-					t := toFloat(rawFM[key])
-					if t == 0 {
-						t = toFloat(rawFM[arch.ID])
-					}
+					t := config.LookupArchetypeHours(rawFM, arch.ID)
 					report.DailyTelemetry[arch.ID] = t
 					totalH += t
 				}
@@ -352,11 +348,8 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 	stratRadar := CrossSynthesizeTechBusiness(e.vaultRoot, targetDate, tempAnalysis, emerging, learnings)
 	report.StrategicRadar = stratRadar
 
-	// Extract Backlog from sumario-semanal
-	sumarioFile := filepath.Join(e.vaultRoot, "notes", "carreira", "sumario-semanal-atividades-impactos-2026.md")
-	if _, err := os.Stat(sumarioFile); os.IsNotExist(err) {
-		sumarioFile = filepath.Join(e.vaultRoot, "meta", "carreira", "sumario-semanal-atividades-impactos-2026.md")
-	}
+	// Extract Backlog from weekly summary (canonical English or legacy Portuguese)
+	sumarioFile := filepath.Join(e.vaultRoot, filepath.FromSlash(config.WeeklySummaryPath(e.vaultRoot, time.Now().Year())))
 	if data, err := os.ReadFile(sumarioFile); err == nil { //nolint:gosec // intentional
 		lines := strings.Split(string(data), "\n")
 		currentPriority := ""
@@ -405,20 +398,21 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 		}
 	}
 
-	jiraRegex := regexp.MustCompile(`(?:\[|\b)([A-Z]{2,}-[0-9]+)(?:\]|\b)`)
-	for _, bl := range append(report.BacklogP0, report.BacklogP1...) {
-		matches := jiraRegex.FindAllStringSubmatch(bl, -1)
-		for _, m := range matches {
-			if len(m) > 1 {
-				ticketID := m[1]
-				report.HandoffQuestions = append(report.HandoffQuestions, HandoffQuestion{
-					Topic:    ticketID,
-					Type:     "jira_sync",
-					Question: fmt.Sprintf("Ticket %s was found in your active backlog. Is it already closed in Jira? Should we mark it as done?", ticketID),
-					Context:  bl,
-				})
+	backlogLines := append(append([]string(nil), report.BacklogP0...), report.BacklogP1...)
+	for _, ticketID := range extractJiraTickets(e.vaultRoot, backlogLines) {
+		contextLine := ""
+		for _, bl := range backlogLines {
+			if strings.Contains(bl, ticketID) {
+				contextLine = bl
+				break
 			}
 		}
+		report.HandoffQuestions = append(report.HandoffQuestions, HandoffQuestion{
+			Topic:    ticketID,
+			Type:     "jira_sync",
+			Question: fmt.Sprintf("Ticket %s was found in your active backlog. Is it already closed in Jira? Should we mark it as done?", ticketID),
+			Context:  contextLine,
+		})
 	}
 	p3Duration := time.Since(startPhase3)
 
@@ -492,7 +486,7 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 		if err := AppendEvolutionLog(e.vaultRoot, targetDate, report); err != nil {
 			return report, err
 		}
-		if err := UpdateDashboardMetricas(e.vaultRoot, report, len(notes)); err != nil {
+		if err := UpdateMetricsDashboard(e.vaultRoot, report, len(notes)); err != nil {
 			return report, err
 		}
 	}
@@ -500,24 +494,110 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 	return report, nil
 }
 
-func toFloat(v interface{}) float64 {
-	if v == nil {
-		return 0
+func shortArchetypeCode(archID string) string {
+	return config.ShortArchetypeCode(strings.TrimSpace(archID))
+}
+
+func lookupArchetypeMetric(m map[string]float64, archID string) float64 {
+	return config.LookupArchetypeMetric(m, archID)
+}
+
+var nonJiraTicketPrefixes = map[string]bool{
+	"ADR": true, "RFC": true, "DD": true, "NR": true, "ISO": true, "IEC": true,
+	"CWE": true, "CVE": true, "CVSS": true, "POSTM": true, "PR": true, "MR": true,
+	"OKR": true, "KPI": true, "SLA": true, "SLO": true, "SLI": true, "PRD": true,
+	"TDD": true, "BDD": true, "API": true, "HTTP": true, "HTTPS": true, "UTF": true,
+	"SHA": true, "TLS": true, "SSL": true, "JWT": true, "OIDC": true, "SAML": true,
+	"SQL": true, "CSV": true, "JSON": true, "YAML": true, "HTML": true, "CSS": true,
+	"DOM": true, "UUID": true, "GUID": true, "NIST": true, "SOC": true, "PCI": true,
+	"LGPD": true, "GDPR": true, "HIPAA": true, "OWASP": true, "FIG": true, "SEC": true,
+	"CAP": true, "DOC": true, "NOTE": true, "MOD": true, "VER": true, "REL": true,
+	"REV": true, "WEEK": true, "SEM": true, "MES": true, "ANO": true, "DIA": true,
+	"Q1": true, "Q2": true, "Q3": true, "Q4": true,
+	"P0": true, "P1": true, "P2": true, "P3": true,
+	"S0": true, "S1": true, "S2": true,
+}
+
+var (
+	reMDLinkTarget  = regexp.MustCompile(`\]\([^)]*\)`)
+	reRawURL        = regexp.MustCompile(`https?://\S+`)
+	reJiraCandidate = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9})-([0-9]+)\b`)
+	reJiraFileKey   = regexp.MustCompile(`^([A-Z][A-Z0-9]{1,9})-[0-9]+\.md$`)
+	reJQLProjectEq  = regexp.MustCompile(`(?i)\bproject\s*=\s*["']?([A-Z][A-Z0-9]{1,9})["']?`)
+	reJQLProjectIn  = regexp.MustCompile(`(?i)\bproject\s+in\s*\(([^)]+)\)`)
+	reJiraKeyOnly   = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
+)
+
+func discoverJiraProjectKeys(vaultRoot string) map[string]bool {
+	keys := make(map[string]bool)
+	if vaultRoot == "" {
+		return keys
 	}
-	switch val := v.(type) {
-	case float64:
-		return val
-	case float32:
-		return float64(val)
-	case int:
-		return float64(val)
-	case int64:
-		return float64(val)
-	case string:
-		f, _ := strconv.ParseFloat(val, 64)
-		return f
+
+	if cfg, err := config.LoadConfig(vaultRoot, "", false); err == nil && cfg != nil && cfg.Harvester.Jira != nil {
+		for _, q := range cfg.Harvester.Jira.Queries {
+			for _, m := range reJQLProjectEq.FindAllStringSubmatch(q.JQL, -1) {
+				if len(m) > 1 {
+					keys[strings.ToUpper(m[1])] = true
+				}
+			}
+			for _, m := range reJQLProjectIn.FindAllStringSubmatch(q.JQL, -1) {
+				if len(m) > 1 {
+					for _, part := range strings.Split(m[1], ",") {
+						clean := strings.ToUpper(strings.Trim(strings.TrimSpace(part), `"'`))
+						if reJiraKeyOnly.MatchString(clean) {
+							keys[clean] = true
+						}
+					}
+				}
+			}
+		}
 	}
-	return 0
+
+	jiraDir := filepath.Join(vaultRoot, filepath.FromSlash(config.SourcesDir(vaultRoot)), "jira")
+	if entries, err := os.ReadDir(jiraDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if m := reJiraFileKey.FindStringSubmatch(e.Name()); len(m) > 1 {
+				keys[m[1]] = true
+			}
+		}
+	}
+
+	return keys
+}
+
+func extractJiraTickets(vaultRoot string, lines []string) []string {
+	knownProjects := discoverJiraProjectKeys(vaultRoot)
+	seen := make(map[string]bool)
+	var tickets []string
+
+	for _, line := range lines {
+		sanitized := reMDLinkTarget.ReplaceAllString(line, "]")
+		sanitized = reRawURL.ReplaceAllString(sanitized, " ")
+		matches := reJiraCandidate.FindAllStringSubmatch(sanitized, -1)
+		for _, m := range matches {
+			if len(m) < 3 {
+				continue
+			}
+			prefix := m[1]
+			if nonJiraTicketPrefixes[prefix] {
+				continue
+			}
+			if len(knownProjects) > 0 && !knownProjects[prefix] {
+				continue
+			}
+			ticketID := prefix + "-" + m[2]
+			if !seen[ticketID] {
+				seen[ticketID] = true
+				tickets = append(tickets, ticketID)
+			}
+		}
+	}
+
+	return tickets
 }
 
 func roundFloat(val float64, precision uint) float64 {
@@ -528,41 +608,53 @@ func roundFloat(val float64, precision uint) float64 {
 	return float64(int(val*ratio+0.5)) / ratio
 }
 
-// UpdateDashboardMetricas generates a beautiful markdown dashboard and overwrites meta/dashboard-metricas.md
-func UpdateDashboardMetricas(vaultRoot string, report *FullDreamReport, totalNotes int) error {
+// UpdateMetricsDashboard generates a markdown dashboard and overwrites the resolved metrics dashboard file.
+func UpdateMetricsDashboard(vaultRoot string, report *FullDreamReport, totalNotes int) error {
 	var sb strings.Builder
 
-	sb.WriteString("# 🦅 Painel Central do Cérebro (Auto-Gerado pelo Dream Cycle)\n\n")
-	fmt.Fprintf(&sb, "*Última atualização autônoma:* %s\n\n", report.GeneratedAt)
+	sb.WriteString("# 🦅 Second Brain Central Dashboard (Auto-Generated by Dream Cycle)\n\n")
+	fmt.Fprintf(&sb, "*Last autonomous update:* %s\n\n", report.GeneratedAt)
 
-	sb.WriteString("## 🏥 1. Inventário & Saúde do Zettelkasten\n")
-	fmt.Fprintf(&sb, "- **Total de Entradas (Todas as Pastas):** %d notas escaneadas\n", totalNotes)
+	sb.WriteString("## 🏥 1. Zettelkasten Inventory & Health\n")
+	fmt.Fprintf(&sb, "- **Total Entries (All Folders):** %d scanned notes\n", totalNotes)
 
 	if report.WorkspaceSummary != nil {
-		fmt.Fprintf(&sb, "- **Tamanho do Workspace Local:** %d repositórios em disco\n", report.WorkspaceSummary.TotalRepos)
+		fmt.Fprintf(&sb, "- **Local Workspace Size:** %d repositories on disk\n", report.WorkspaceSummary.TotalRepos)
 	}
-	fmt.Fprintf(&sb, "- **Limpeza e Fixação de Links:** %d links curados no último ciclo\n", report.FixedLinksCount)
+	fmt.Fprintf(&sb, "- **Link Cleanup & Healing:** %d links fixed in the last cycle\n", report.FixedLinksCount)
 	if report.BrokenLinksCount > 0 {
-		fmt.Fprintf(&sb, "- **⚠️ Alerta de Débito:** %d links quebrados encontrados\n", report.BrokenLinksCount)
+		fmt.Fprintf(&sb, "- **⚠️ Debt Alert:** %d broken links found\n", report.BrokenLinksCount)
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("## 📊 2. Alocação de Staff Eng (Janela Deslizante de 7 Dias)\n")
+	sb.WriteString("## 📊 2. Staff Engineering Allocation (7-Day Rolling Window)\n")
 	if report.TemporalAnalysis != nil {
-		fmt.Fprintf(&sb, "- **Volume de Trabalho Registrado:** %.1fh em %d dias ativos\n", report.TemporalAnalysis.TotalHours, report.TemporalAnalysis.DaysWithLogs)
-		fmt.Fprintf(&sb, "- **[A] Estratégico:** %.1f%% (Meta: >= 30%%)\n", report.TemporalAnalysis.Percentages["A"])
-		fmt.Fprintf(&sb, "- **[B] Impacto Local:** %.1f%% (Meta: >= 30%%)\n", report.TemporalAnalysis.Percentages["B"])
-		fmt.Fprintf(&sb, "- **[C] Glue Work:** %.1f%% (Meta: <= 30%%)\n", report.TemporalAnalysis.Percentages["C"])
-		fmt.Fprintf(&sb, "- **[E] Overhead:** %.1f%% (Meta: <= 10%%)\n", report.TemporalAnalysis.Percentages["E"])
+		cfg, _ := config.LoadConfig(vaultRoot, "", false)
+		archetypes := config.DefaultTaxonomyArchetypes()
+		if cfg != nil {
+			archetypes = cfg.GetTaxonomyArchetypes()
+		}
+		fmt.Fprintf(&sb, "- **Logged Work Volume:** %.1fh across %d active days\n", report.TemporalAnalysis.TotalHours, report.TemporalAnalysis.DaysWithLogs)
+		for _, arch := range archetypes {
+			code := shortArchetypeCode(arch.ID)
+			pct := lookupArchetypeMetric(report.TemporalAnalysis.Percentages, arch.ID)
+			target := ""
+			if arch.TargetMin > 0 {
+				target = fmt.Sprintf(" (Target: >= %.0f%%)", arch.TargetMin)
+			} else if arch.TargetMax > 0 {
+				target = fmt.Sprintf(" (Target: <= %.0f%%)", arch.TargetMax)
+			}
+			fmt.Fprintf(&sb, "- **[%s] %s:** %.1f%%%s\n", code, arch.Name, pct, target)
+		}
 	} else {
-		sb.WriteString("- *Dados de telemetria indisponíveis para a janela de 7 dias.*\n")
+		sb.WriteString("- *Telemetry data unavailable for the 7-day window.*\n")
 	}
 	sb.WriteString("\n")
 
-	// 3. Preserve Section 3 (Telemetria de Agentes & Evals) if present in existing dashboard
-	dashPath := filepath.Join(vaultRoot, "meta", "dashboard-metricas.md")
+	// 3. Preserve Section 3 (Agent Telemetry & Evals) if present in existing dashboard (English or legacy Portuguese)
+	dashPath := filepath.Join(vaultRoot, filepath.FromSlash(config.MetricsDashboardPath(vaultRoot)))
 	if data, err := os.ReadFile(dashPath); err == nil { //nolint:gosec // intentional
-		evalRegex := regexp.MustCompile(`(?s)(## 🤖 3\. Telemetria de Agentes & Evals.*?(?:\n## |\z))`)
+		evalRegex := regexp.MustCompile(`(?s)(## 🤖 3\. (?:Agent Telemetry & Evals|Telemetria de Agentes & Evals).*?(?:\n## |\z))`)
 		if m := evalRegex.FindStringSubmatch(string(data)); len(m) > 1 {
 			sb.WriteString(m[1])
 			if !strings.HasSuffix(m[1], "\n") {
@@ -574,17 +666,17 @@ func UpdateDashboardMetricas(vaultRoot string, report *FullDreamReport, totalNot
 		}
 	}
 
-	// 4. Section 4: Metacognição & Evolução Autônoma do Agente
+	// 4. Section 4: Metacognition & Autonomous Agent Evolution
 	if report.Metacognition != nil {
-		sb.WriteString("## 🧠 4. Metacognição & Evolução Autônoma do Agente\n")
-		fmt.Fprintf(&sb, "- **Tempo Total do Ciclo:** %dms\n", report.Metacognition.TotalDurationMs)
-		fmt.Fprintf(&sb, "- **Gargalos Detectados:** %d\n", len(report.Metacognition.Bottlenecks))
-		fmt.Fprintf(&sb, "- **Sínteses de Conhecimento Geradas:** %d\n", len(report.Metacognition.Syntheses))
-		sb.WriteString("- **Diário de Evolução:** [[meta/guias/agente-evolucao.md]]\n\n")
+		sb.WriteString("## 🧠 4. Metacognition & Autonomous Agent Evolution\n")
+		fmt.Fprintf(&sb, "- **Total Cycle Time:** %dms\n", report.Metacognition.TotalDurationMs)
+		fmt.Fprintf(&sb, "- **Detected Bottlenecks:** %d\n", len(report.Metacognition.Bottlenecks))
+		fmt.Fprintf(&sb, "- **Generated Knowledge Syntheses:** %d\n", len(report.Metacognition.Syntheses))
+		fmt.Fprintf(&sb, "- **Evolution Log:** [[%s]]\n\n", config.EvolutionLogPath(vaultRoot))
 	}
 
-	// 5. Section 5: Telemetria Operacional, Custos de IA (FinOps) & Uso do Vault
-	sb.WriteString("## 💰 5. Telemetria Operacional, Custos de IA (FinOps) & Uso do Vault\n")
+	// 5. Section 5: Operational Telemetry, AI FinOps & Vault Usage
+	sb.WriteString("## 💰 5. Operational Telemetry, AI FinOps & Vault Usage\n")
 	store, storeErr := routine.OpenDefaultStore(vaultRoot)
 	if storeErr == nil && store != nil {
 		defer func() { _ = store.Close() }()
@@ -636,35 +728,35 @@ func UpdateDashboardMetricas(vaultRoot string, report *FullDreamReport, totalNot
 			dreamCost = report.Metacognition.EstimatedCostUSD
 		}
 
-		fmt.Fprintf(&sb, "- **Sessões de IA & Subagentes (7d):** %d sessões, %d subagentes disparados\n", totalSessions, totalSubagents)
-		fmt.Fprintf(&sb, "- **Consumo de Tokens (7d):** %d in / %d cache read / %d out (Taxa de Cache: %.1f%%)\n", totalIn, totalCache, totalOut, cacheRate)
-		fmt.Fprintf(&sb, "- **Custo Estimado de IA (7d):** $%.4f USD (Último Dream Cycle: $%.4f USD)\n", totalCostUSD, dreamCost)
+		fmt.Fprintf(&sb, "- **AI Sessions & Subagents (7d):** %d sessions, %d subagents spawned\n", totalSessions, totalSubagents)
+		fmt.Fprintf(&sb, "- **Token Usage (7d):** %d in / %d cache read / %d out (Cache Rate: %.1f%%)\n", totalIn, totalCache, totalOut, cacheRate)
+		fmt.Fprintf(&sb, "- **Estimated AI Cost (7d):** $%.4f USD (Last Dream Cycle: $%.4f USD)\n", totalCostUSD, dreamCost)
 
 		// Top Heaviest Routines
 		if weights, err := store.GetRoutineWeightAggregates(ctx, since7d); err == nil && len(weights) > 0 {
-			sb.WriteString("- **Rotinas Mais Pesadas (7d):**\n")
+			sb.WriteString("- **Heaviest Routines (7d):**\n")
 			for i, w := range weights {
 				if i >= 3 {
 					break
 				}
-				fmt.Fprintf(&sb, "  - **%s:** %.0fms méd (%d execuções, %d itens, $%.4f USD)\n",
+				fmt.Fprintf(&sb, "  - **%s:** %.0fms avg (%d runs, %d items, $%.4f USD)\n",
 					w.RoutineName, w.AvgDurationMs, w.TotalRuns, w.TotalItems, w.TotalCostUSD)
 			}
 		}
 
 		// Top Vault Primitives
 		if cmds, err := store.GetCommandAggregates(ctx, since7d, 5); err == nil && len(cmds) > 0 {
-			sb.WriteString("- **Primitivas do Vault Mais Utilizadas (CLI / MCP):**\n")
+			sb.WriteString("- **Most Used Vault Primitives (CLI / MCP):**\n")
 			for i, c := range cmds {
 				if i >= 3 {
 					break
 				}
-				fmt.Fprintf(&sb, "  - `[%s] %s`: %d chamadas (latência média: %.1fms)\n",
+				fmt.Fprintf(&sb, "  - `[%s] %s`: %d calls (avg latency: %.1fms)\n",
 					strings.ToUpper(c.Surface), c.Command, c.TotalCalls, c.AvgDurationMs)
 			}
 		}
 	} else {
-		sb.WriteString("- *Dados de telemetria operacional indisponíveis.*\n")
+		sb.WriteString("- *Operational telemetry unavailable.*\n")
 	}
 	sb.WriteString("\n")
 

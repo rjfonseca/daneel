@@ -9,12 +9,12 @@ test.describe('Full Validation: Sector Focus, Outer ARMS Perimeter, Grouping and
 
   test('Positions satellites on outer perimeter, renders mandatory labels and focuses sector without blackout', async ({ page }) => {
     test.setTimeout(90000);
-    // 1. Acessa a aplicação
+    // 1. Open the application
     await page.goto('/');
-    // Aguarda o término da estabilização da física (ForceAtlas2 waitTime + resets)
+    // Wait for physics stabilization (ForceAtlas2 waitTime + resets)
     await expect(page.getByTestId('cosmic-loading-overlay')).toBeHidden({ timeout: 30000 });
 
-    // 2. Valida posições dos Satélites ARMS e Fótons Cósmicos via sigma instance
+    // 2. Validate ARMS satellite and cosmic photon positions via Sigma instance
     const galaxyMetrics = await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       if (!sigma) return null;
@@ -46,7 +46,7 @@ test.describe('Full Validation: Sector Focus, Outer ARMS Perimeter, Grouping and
         }
       });
 
-      // Checa arestas gravitacionais conectadas a hubs de nebulosa __CAT_
+      // Count gravitational anchor edges connected to __CAT_ nebula hubs
       let catEdgesCount = 0;
       graph.forEachEdge((_e: string, _attrs, src: string, tgt: string) => {
         if (src.startsWith('__CAT_') || tgt.startsWith('__CAT_')) {
@@ -65,20 +65,20 @@ test.describe('Full Validation: Sector Focus, Outer ARMS Perimeter, Grouping and
     expect(galaxyMetrics).not.toBeNull();
     expect(galaxyMetrics!.satellites.length).toBeGreaterThanOrEqual(15);
     
-    // Todos os satélites devem estar no perímetro exterior (distância >= 6500)
+    // All satellites must sit on the outer perimeter (distance >= 6500)
     galaxyMetrics!.satellites.forEach(sat => {
       expect(sat.dist).toBeGreaterThanOrEqual(6500);
     });
 
-    // Arestas gravitacionais internas devem existir para agrupar as notas em torno dos hubs
+    // Internal gravitational edges must exist to cluster notes around hubs
     expect(galaxyMetrics!.catEdgesCount).toBeGreaterThan(20);
 
-    // Salva screenshot da visão geral com o perímetro exterior e aglomerados
+    // Save overview screenshot with outer perimeter and clusters
     await page.screenshot({
       path: path.join(artifactDir, 'galaxy_overview_with_seldon_perimeter.png'),
     });
 
-    // 3. Valida chamada de Foco de Setor (Ex: Setor de Arquitetura ou IA)
+    // 3. Validate sector focus call
     await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       const graph = sigma.getGraph();
@@ -92,23 +92,23 @@ test.describe('Full Validation: Sector Focus, Outer ARMS Perimeter, Grouping and
         sigma.getCamera().animate({ x: framed.x, y: framed.y, ratio: 0.38, angle: 0 }, { duration: 600 });
       }
 
-      // Dispara o clique no nó de categoria
+      // Trigger click on the category node
       sigma.emit('clickNode', { node: targetCatId });
       return { targetCatId };
     });
 
     await page.waitForTimeout(1500);
 
-    // Salva screenshot do setor focado - NÃO DEVE ESTAR PRETO!
+    // Save screenshot of focused sector (must NOT be blank/black)
     await page.screenshot({
       path: path.join(artifactDir, 'sector_focused_view.png'),
     });
 
-    // Verifica que o botão "Return to Full Galaxy" está visível
+    // Verify "Return to Full Galaxy" button is visible
     const returnBtn = page.getByRole('button', { name: /Return to Full Galaxy/i });
     await expect(returnBtn).toBeVisible();
 
-    // Valida que o setor não está vazio ou totalmente preto: há nós visíveis
+    // Verify focused sector has visible stars and most other nodes hidden
     const visibilityCheck = await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       const graph = sigma.getGraph();
@@ -121,15 +121,14 @@ test.describe('Full Validation: Sector Focus, Outer ARMS Perimeter, Grouping and
       return { visibleCount, hiddenCount };
     });
 
-    // Deve ter nós visíveis (as estrelas do setor focado) e a maioria oculta
     expect(visibilityCheck.visibleCount).toBeGreaterThan(5);
     expect(visibilityCheck.hiddenCount).toBeGreaterThan(10);
 
-    // 4. Clica no botão "Return to Full Galaxy"
+    // 4. Click "Return to Full Galaxy"
     await returnBtn.click();
     await page.waitForTimeout(1500);
 
-    // Valida que a galáxia inteira foi restaurada
+    // Verify full galaxy is restored
     const restoredCheck = await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       const graph = sigma.getGraph();
@@ -142,7 +141,7 @@ test.describe('Full Validation: Sector Focus, Outer ARMS Perimeter, Grouping and
 
     expect(restoredCheck).toBeGreaterThan(30);
 
-    // Salva screenshot da galáxia restaurada
+    // Save screenshot of restored galaxy
     await page.screenshot({
       path: path.join(artifactDir, 'galaxy_restored_full_view.png'),
     });

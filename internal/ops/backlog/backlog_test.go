@@ -10,25 +10,25 @@ import (
 func TestActiveBacklog(t *testing.T) {
 	tempDir := t.TempDir()
 
-	carreiraDir := filepath.Join(tempDir, "notes", "carreira")
-	_ = os.MkdirAll(carreiraDir, 0750)
+	careerDir := filepath.Join(tempDir, "notes", "career")
+	_ = os.MkdirAll(careerDir, 0750)
 
-	sumarioFile := filepath.Join(carreiraDir, "sumario-semanal-atividades-impactos-2026.md")
-	content := `# Sumário Semanal
+	summaryFile := filepath.Join(careerDir, "weekly-summary-2026.md")
+	content := `# Weekly Summary
 
-## 📌 Foco Atual & Pendências (Backlog Ativo)
+## 📌 Current Focus & Active Backlog
 
-### 🔴 P0 - Urgente
-- [ ] **Rollout do Gateway API:** Finalizar virada de chave para 100% da base.
-- [x] **Fix de Ingress:** Concluído com sucesso.
+### 🔴 P0 - Urgent
+- [ ] **Gateway API Rollout:** Complete cutover to 100% of traffic.
+- [x] **Ingress Fix:** Completed successfully.
 
-### 🟡 P1 - Estratégico
-- [ ] **Pesquisa de Agentes:** Benchmark de ferramentas de mercado.
+### 🟡 P1 - Strategic
+- [ ] **Agent Research:** Benchmark open-source orchestration tools.
 
-## 📅 Detalhamento Semanal
-Histórico antigo...
+## 📅 Weekly History
+Previous history...
 `
-	_ = os.WriteFile(sumarioFile, []byte(content), 0600)
+	_ = os.WriteFile(summaryFile, []byte(content), 0600)
 
 	rep, err := GetActiveBacklog(tempDir)
 	if err != nil {

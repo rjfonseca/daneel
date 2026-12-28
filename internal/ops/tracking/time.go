@@ -7,11 +7,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 // DailyLog represents parsed activities and time telemetry from daily notes.
@@ -34,7 +35,7 @@ func GetDailyLog(vaultRoot string, dateStr string) (*DailyLog, error) {
 		dateStr = time.Now().Format("2006-01-02")
 	}
 
-	dailyPath := filepath.Join(vaultRoot, "daily", dateStr+".md")
+	dailyPath := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)), dateStr+".md")
 	data, err := os.ReadFile(dailyPath) //nolint:gosec // intentional
 	if err != nil {
 		return nil, err
@@ -50,11 +51,11 @@ func GetDailyLog(vaultRoot string, dateStr string) (*DailyLog, error) {
 	if m := fmRegex.FindStringSubmatch(content); len(m) > 1 {
 		var rawFM map[string]interface{}
 		if err := yaml.Unmarshal([]byte(m[1]), &rawFM); err == nil {
-			log.TempoA = toFloat(rawFM["tempo-A_Estrategico"])
-			log.TempoB = toFloat(rawFM["tempo-B_ImpactoLocal"])
-			log.TempoC = toFloat(rawFM["tempo-C_GlueWork"])
-			log.TempoD = toFloat(rawFM["tempo-D_LowImpact"])
-			log.TempoE = toFloat(rawFM["tempo-E_Overhead"])
+			log.TempoA = config.LookupArchetypeHours(rawFM, "A_Strategic")
+			log.TempoB = config.LookupArchetypeHours(rawFM, "B_LocalImpact")
+			log.TempoC = config.LookupArchetypeHours(rawFM, "C_GlueWork")
+			log.TempoD = config.LookupArchetypeHours(rawFM, "D_LowImpact")
+			log.TempoE = config.LookupArchetypeHours(rawFM, "E_Overhead")
 			log.TotalHours = log.TempoA + log.TempoB + log.TempoC + log.TempoD + log.TempoE
 		}
 	}
@@ -93,11 +94,11 @@ func GetDailyLog(vaultRoot string, dateStr string) (*DailyLog, error) {
 					log.Activities = append(log.Activities, clean)
 				}
 			case "alignments":
-				if len(clean) > 0 && !strings.Contains(clean, "Links para perfis") {
+				if len(clean) > 0 && !strings.Contains(clean, "Links to profiles") && !strings.Contains(clean, "Links para perfis") {
 					log.Alignments = append(log.Alignments, clean)
 				}
 			case "discoveries":
-				if len(clean) > 0 && !strings.Contains(clean, "Links para domínios") {
+				if len(clean) > 0 && !strings.Contains(clean, "Links to domains") && !strings.Contains(clean, "Links para domínios") {
 					log.Discoveries = append(log.Discoveries, clean)
 				}
 			}
@@ -109,7 +110,7 @@ func GetDailyLog(vaultRoot string, dateStr string) (*DailyLog, error) {
 
 // ListDailyLogs returns the most recent daily logs.
 func ListDailyLogs(vaultRoot string, limit int) ([]DailyLog, error) {
-	dailyDir := filepath.Join(vaultRoot, "daily")
+	dailyDir := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)))
 	if _, err := os.Stat(dailyDir); os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -373,24 +374,4 @@ func isoWeekBounds(year, week int) (time.Time, time.Time) {
 	startMonday := mondayWeek1.AddDate(0, 0, (week-1)*7)
 	endSunday := startMonday.AddDate(0, 0, 6)
 	return startMonday, endSunday
-}
-
-func toFloat(v interface{}) float64 {
-	if v == nil {
-		return 0
-	}
-	switch val := v.(type) {
-	case float64:
-		return val
-	case float32:
-		return float64(val)
-	case int:
-		return float64(val)
-	case int64:
-		return float64(val)
-	case string:
-		f, _ := strconv.ParseFloat(val, 64)
-		return f
-	}
-	return 0
 }

@@ -11,61 +11,61 @@ func TestAVDCompiler(t *testing.T) {
 	tempDir := t.TempDir()
 
 	dailyDir := filepath.Join(tempDir, "daily")
-	carreiraDir := filepath.Join(tempDir, "meta", "carreira")
-	pessoasDir := filepath.Join(tempDir, "meta", "pessoas")
-	avaliacoesDir := filepath.Join(tempDir, "meta", "avaliacoes")
+	careerDir := filepath.Join(tempDir, "notes", "career")
+	peopleDir := filepath.Join(tempDir, "notes", "people")
+	evalsDir := filepath.Join(tempDir, "notes", "career", "evaluations")
 
 	_ = os.MkdirAll(dailyDir, 0750)
-	_ = os.MkdirAll(carreiraDir, 0750)
-	_ = os.MkdirAll(pessoasDir, 0750)
-	_ = os.MkdirAll(avaliacoesDir, 0750)
+	_ = os.MkdirAll(careerDir, 0750)
+	_ = os.MkdirAll(peopleDir, 0750)
+	_ = os.MkdirAll(evalsDir, 0750)
 
 	// Create a daily note with frontmatter telemetry
 	dailyFile := filepath.Join(dailyDir, "2026-08-10.md")
 	dailyContent := `---
 type: daily
-tempo-A_Estrategico: 3.5
-tempo-B_ImpactoLocal: 2.0
-tempo-C_GlueWork: 1.5
-tempo-E_Overhead: 0.5
+time-A_Strategic: 3.5
+time-B_LocalImpact: 2.0
+time-C_GlueWork: 1.5
+time-E_Overhead: 0.5
 ---
 # 2026-08-10
 
-- [A] Trabalhei na RFC de Arquitetura do Daneel.
-- [B] Fix no bug de rate limiting.
-- [C] 1:1 com [[matheus-constanzo]].
+- [A] Worked on Daneel Architecture RFC.
+- [B] Fixed rate limiting bug.
+- [C] 1:1 with [[alan-turing]].
 `
 	_ = os.WriteFile(dailyFile, []byte(dailyContent), 0600)
 
-	// Create meta individual
-	metaFile := filepath.Join(carreiraDir, "meta-individual-2026-plataforma.md")
+	// Create individual goal
+	metaFile := filepath.Join(careerDir, "goal-2026-platform.md")
 	metaContent := `---
-type: carreira
-description: Construção da Plataforma de Agentes
+type: career
+description: Build the Autonomous Agents Platform
 ---
-# Meta 2026: Plataforma de Agentes
+# Goal 2026: Autonomous Agents Platform
 `
 	_ = os.WriteFile(metaFile, []byte(metaContent), 0600)
 
 	// Create person profile
-	personFile := filepath.Join(pessoasDir, "matheus-constanzo.md")
+	personFile := filepath.Join(peopleDir, "alan-turing.md")
 	personContent := `---
 type: person
 ---
-# 👤 Matheus Constanzo
+# 👤 Alan Turing
 
-**Cargo / Papel:** Staff Engineer
-**Squad / Tribo:** Platform
+**Role:** Staff Engineer
+**Squad / Team:** Platform
 
-## 🤝 Histórico de Interações
-- **2026-08-10** - Alinhamento técnico de arquitetura.
-- **2026-07-15** - Mentoria e revisão de PRD.
+## 🤝 Interactions
+- **2026-08-10** - Technical architecture alignment.
+- **2026-07-15** - Mentorship and PRD review.
 `
 	_ = os.WriteFile(personFile, []byte(personContent), 0600)
 
 	comp := NewCompiler(tempDir)
 
-	outPath := filepath.Join(avaliacoesDir, "dossie-test.md")
+	outPath := filepath.Join(evalsDir, "dossier-test.md")
 	dossier, err := comp.Compile(2026, 0, outPath)
 	if err != nil {
 		t.Fatalf("Compile failed: %v", err)

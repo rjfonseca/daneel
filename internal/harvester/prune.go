@@ -42,7 +42,7 @@ type PruneStats struct {
 // PruneSources scans sources/ across platforms, purging toxic directories, excluded groups/projects, and remote orphans.
 func PruneSources(opts PruneOptions) (*PruneStats, error) {
 	start := time.Now()
-	sourcesDir := filepath.Join(opts.VaultRoot, "sources")
+	sourcesDir := filepath.Join(opts.VaultRoot, filepath.FromSlash(config.SourcesDir(opts.VaultRoot)))
 	info, err := os.Lstat(sourcesDir)
 	if os.IsNotExist(err) {
 		return &PruneStats{}, nil

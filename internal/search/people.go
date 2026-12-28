@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/vault"
 )
 
@@ -231,11 +232,8 @@ func (e *Engine) ensurePeopleHydrated(ctx context.Context) {
 		return
 	}
 
-	// Hydrate from vault directories
-	dirs := []string{
-		filepath.Join(e.vaultRoot, "notes", "pessoas"),
-		filepath.Join(e.vaultRoot, "meta", "pessoas"),
-	}
+	// Hydrate from vault directories (canonical English or legacy Portuguese)
+	dirs := config.AllPeopleDirs(e.vaultRoot)
 
 	tx, err := e.db.BeginTx(ctx, nil)
 	if err != nil {

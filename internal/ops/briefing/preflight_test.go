@@ -1,4 +1,4 @@
-//nolint:revive // package comment not required
+//nolint:revive,misspell // package comment not required, legacy Portuguese test fixture
 package briefing
 
 import (
@@ -10,7 +10,7 @@ import (
 func TestPreflightBriefing(t *testing.T) {
 	tempDir := t.TempDir()
 
-	peopleDir := filepath.Join(tempDir, "meta", "pessoas")
+	peopleDir := filepath.Join(tempDir, "notes", "people")
 	_ = os.MkdirAll(peopleDir, 0750)
 
 	personFile := filepath.Join(peopleDir, "jane-doe.md")
@@ -21,15 +21,15 @@ squad: Squad Core
 ---
 # Jane Doe
 
-**Cargo / Papel:** Tech Lead
-**Squad / Tribo:** Squad Core
-**Realção:** Par
+**Role / Title:** Tech Lead
+**Squad / Team:** Squad Core
+**Relationship:** Peer
 
-## 🤝 Histórico de Interações
-- **2026-08-10:** Alinhamento de arquitetura de microsserviços.
+## 🤝 Interactions
+- **2026-08-10:** Microservices architecture alignment.
 
-## 🎯 Tópicos de Interesse
-- [ ] Implementar tracing com OpenTelemetry.
+## 🎯 Topics of Interest
+- [ ] Implement tracing with OpenTelemetry.
 `
 	_ = os.WriteFile(personFile, []byte(content), 0600)
 
@@ -70,10 +70,10 @@ aliases:
 
 **Cargo / Papel:** Engineering Manager
 **Squad / Tribo:** Platform Core
-**Realção:** Liderança
+**Relação:** Leadership
 
 ## 🤝 Histórico de Interações
-- **2026-08-18:** Alinhamento geral em reunião de protótipo.
+- **2026-08-18:** General prototype alignment meeting.
 `
 	_ = os.WriteFile(lovelaceFile, []byte(content), 0600)
 

@@ -51,6 +51,92 @@ func (e *Engine) resolveTargetDBs(scope string) ([]dbTarget, error) {
 	}
 }
 
+// EmbedOptions configures scoped or prioritized pending chunk embedding.
+type EmbedOptions struct {
+	Scopes     []string
+	RelPath    string
+	IsDir      bool
+	BatchSize  int
+	Limit      int
+	ProgressFn func(done, total int)
+}
+
+type embedTarget struct {
+	db            *sql.DB
+	filterScopes  []string // empty = all scopes in this DB
+	relPathFilter string
+	isDir         bool
+}
+
+func (e *Engine) resolveEmbedTargets(opts EmbedOptions) ([]embedTarget, error) {
+	if strings.TrimSpace(opts.RelPath) != "" {
+		clean := filepath.ToSlash(strings.TrimPrefix(filepath.Clean(opts.RelPath), "./"))
+		if isSourcesPath(clean) {
+			if e.sourcesDB == nil && !e.sourcesDBExistsOnDisk() {
+				return nil, nil
+			}
+			sdb, err := e.ensureSourcesDB()
+			if err != nil {
+				return nil, err
+			}
+			return []embedTarget{{
+				db:            sdb,
+				relPathFilter: clean,
+				isDir:         opts.IsDir,
+			}}, nil
+		}
+		return []embedTarget{{
+			db:            e.db,
+			relPathFilter: clean,
+			isDir:         opts.IsDir,
+		}}, nil
+	}
+
+	rawScopes := opts.Scopes
+	if len(rawScopes) == 0 {
+		rawScopes = []string{"all"}
+	}
+
+	includeAll := false
+	includeSources := false
+	var curatedScopes []string
+	seen := make(map[string]bool)
+	for _, s := range rawScopes {
+		trimmed := strings.ToLower(strings.TrimSpace(s))
+		if trimmed == "" || trimmed == "all" {
+			includeAll = true
+			includeSources = true
+			continue
+		}
+		if trimmed == "sources" {
+			includeSources = true
+			continue
+		}
+		if !seen[trimmed] {
+			seen[trimmed] = true
+			curatedScopes = append(curatedScopes, trimmed)
+		}
+	}
+
+	var targets []embedTarget
+	// Always prioritize curated primary DB before sources_index.db.
+	if includeAll {
+		targets = append(targets, embedTarget{db: e.db})
+	} else if len(curatedScopes) > 0 {
+		targets = append(targets, embedTarget{db: e.db, filterScopes: curatedScopes})
+	}
+
+	if includeSources && (e.sourcesDB != nil || e.sourcesDBExistsOnDisk()) {
+		sdb, err := e.ensureSourcesDB()
+		if err != nil {
+			return nil, err
+		}
+		targets = append(targets, embedTarget{db: sdb})
+	}
+
+	return targets, nil
+}
+
 // EmbedPendingChunks computes and stores embeddings for chunks missing an embedding or
 // embedded with a different model. Commits per batch so interrupted runs are resumable.
 func (e *Engine) EmbedPendingChunks(
@@ -61,17 +147,53 @@ func (e *Engine) EmbedPendingChunks(
 	limit int,
 	progressFn func(done, total int),
 ) (int, error) {
+	return e.EmbedPendingChunksWithOptions(ctx, embedder, EmbedOptions{
+		Scopes:     []string{scope},
+		BatchSize:  batchSize,
+		Limit:      limit,
+		ProgressFn: progressFn,
+	})
+}
+
+// EmbedPendingChunksForPath embeds pending chunks restricted to a single file or directory prefix.
+func (e *Engine) EmbedPendingChunksForPath(
+	ctx context.Context,
+	embedder Embedder,
+	relPath string,
+	isDir bool,
+	batchSize int,
+	limit int,
+	progressFn func(done, total int),
+) (int, error) {
+	return e.EmbedPendingChunksWithOptions(ctx, embedder, EmbedOptions{
+		RelPath:    relPath,
+		IsDir:      isDir,
+		BatchSize:  batchSize,
+		Limit:      limit,
+		ProgressFn: progressFn,
+	})
+}
+
+// EmbedPendingChunksWithOptions computes and stores embeddings according to EmbedOptions,
+// always processing curated vault chunks before sources_index.db.
+func (e *Engine) EmbedPendingChunksWithOptions(
+	ctx context.Context,
+	embedder Embedder,
+	opts EmbedOptions,
+) (int, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if embedder == nil {
 		return 0, fmt.Errorf("embedder is required")
 	}
+	batchSize := opts.BatchSize
 	if batchSize <= 0 {
 		batchSize = 64
 	}
+	limit := opts.Limit
 
-	targets, err := e.resolveTargetDBs(scope)
+	targets, err := e.resolveEmbedTargets(opts)
 	if err != nil {
 		return 0, err
 	}
@@ -83,7 +205,7 @@ func (e *Engine) EmbedPendingChunks(
 
 	total := 0
 	for _, tgt := range targets {
-		cnt, err := countPendingChunks(ctx, tgt.db, modelName, tgt.filterScope)
+		cnt, err := countPendingChunks(ctx, tgt, modelName)
 		if err != nil {
 			return 0, err
 		}
@@ -112,7 +234,7 @@ func (e *Engine) EmbedPendingChunks(
 				fetchLimit = limit - done
 			}
 
-			batch, nextLastID, err := fetchPendingChunkBatch(ctx, tgt.db, modelName, tgt.filterScope, lastID, fetchLimit)
+			batch, nextLastID, err := fetchPendingChunkBatch(ctx, tgt, modelName, lastID, fetchLimit)
 			if err != nil {
 				return done, err
 			}
@@ -159,8 +281,8 @@ func (e *Engine) EmbedPendingChunks(
 			}
 
 			done += len(batch)
-			if progressFn != nil {
-				progressFn(done, total)
+			if opts.ProgressFn != nil {
+				opts.ProgressFn(done, total)
 			}
 		}
 	}
@@ -173,31 +295,54 @@ type pendingChunk struct {
 	content string
 }
 
-func countPendingChunks(ctx context.Context, db *sql.DB, modelName, filterScope string) (int, error) {
-	query := `SELECT COUNT(*) FROM chunks WHERE (embedding IS NULL OR model != ?)`
-	args := []interface{}{modelName}
-	if filterScope != "" {
-		query += ` AND scope = ?`
-		args = append(args, filterScope)
+func appendEmbedTargetFilters(qb *strings.Builder, args *[]interface{}, tgt embedTarget) {
+	if len(tgt.filterScopes) == 1 {
+		qb.WriteString(` AND scope = ?`)
+		*args = append(*args, tgt.filterScopes[0])
+	} else if len(tgt.filterScopes) > 1 {
+		placeholders := make([]string, len(tgt.filterScopes))
+		for i, sc := range tgt.filterScopes {
+			placeholders[i] = "?"
+			*args = append(*args, sc)
+		}
+		qb.WriteString(` AND scope IN (` + strings.Join(placeholders, ",") + `)`)
 	}
+	if tgt.relPathFilter != "" {
+		if tgt.isDir {
+			if tgt.relPathFilter != "." {
+				prefix := strings.TrimSuffix(tgt.relPathFilter, "/")
+				qb.WriteString(` AND (rel_path = ? OR rel_path LIKE ?)`)
+				*args = append(*args, prefix, prefix+"/%")
+			}
+		} else {
+			qb.WriteString(` AND rel_path = ?`)
+			*args = append(*args, tgt.relPathFilter)
+		}
+	}
+}
+
+func countPendingChunks(ctx context.Context, tgt embedTarget, modelName string) (int, error) {
+	var qb strings.Builder
+	qb.WriteString(`SELECT COUNT(*) FROM chunks WHERE (embedding IS NULL OR model != ?)`)
+	args := []interface{}{modelName}
+	appendEmbedTargetFilters(&qb, &args, tgt)
 	var cnt int
-	if err := db.QueryRowContext(ctx, query, args...).Scan(&cnt); err != nil {
+	if err := tgt.db.QueryRowContext(ctx, qb.String(), args...).Scan(&cnt); err != nil {
 		return 0, err
 	}
 	return cnt, nil
 }
 
-func fetchPendingChunkBatch(ctx context.Context, db *sql.DB, modelName, filterScope string, lastID int64, limit int) ([]pendingChunk, int64, error) {
-	query := `SELECT id, content FROM chunks WHERE id > ? AND (embedding IS NULL OR model != ?)`
-	args := []interface{}{lastID, modelName}
-	if filterScope != "" {
-		query += ` AND scope = ?`
-		args = append(args, filterScope)
-	}
-	query += ` ORDER BY id ASC LIMIT ?`
+func fetchPendingChunkBatch(ctx context.Context, tgt embedTarget, modelName string, lastID int64, limit int) ([]pendingChunk, int64, error) {
+	var qb strings.Builder
+	qb.WriteString(`SELECT id, content FROM chunks WHERE id > ? AND (embedding IS NULL OR model != ?)`)
+	args := make([]interface{}, 0, 4)
+	args = append(args, lastID, modelName)
+	appendEmbedTargetFilters(&qb, &args, tgt)
+	qb.WriteString(` ORDER BY id ASC LIMIT ?`)
 	args = append(args, limit)
 
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := tgt.db.QueryContext(ctx, qb.String(), args...)
 	if err != nil {
 		return nil, lastID, err
 	}
@@ -314,10 +459,11 @@ func (e *Engine) SearchHybrid(ctx context.Context, opts SearchOptions, embedder 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Check if any target DB has embeddings before computing query vector.
+			modelName := embedder.Model()
+			// Check if any target DB has embeddings for this model before computing query vector.
 			embTargets := make([]dbTarget, 0, len(targets))
 			for _, tgt := range targets {
-				hasEmb, err := dbHasEmbeddings(ctx, tgt.db, tgt.filterScope)
+				hasEmb, err := dbHasEmbeddings(ctx, tgt.db, tgt.filterScope, modelName)
 				if err == nil && hasEmb {
 					embTargets = append(embTargets, tgt)
 				}
@@ -337,7 +483,7 @@ func (e *Engine) SearchHybrid(ctx context.Context, opts SearchOptions, embedder 
 				targetWG.Add(1)
 				go func() {
 					defer targetWG.Done()
-					vecs, err := e.queryTargetVector(ctx, tgt.db, opts, tgt.filterScope, queryVec, hybridCandidateCap)
+					vecs, err := e.queryTargetVector(ctx, tgt.db, opts, tgt.filterScope, modelName, queryVec, hybridCandidateCap)
 					targetMu.Lock()
 					defer targetMu.Unlock()
 					if err != nil && vecErr == nil {
@@ -485,7 +631,25 @@ func fallbackChunkSnippet(content, title, heading string) string {
 	return s
 }
 
+func isFTS5MissingRowErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "fts5: missing row") || strings.Contains(msg, "from content table")
+}
+
 func queryChunksFTS(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, capLimit int) ([]chunkCandidate, error) {
+	out, err := runChunksFTSQuery(ctx, db, opts, filterScope, capLimit)
+	if isFTS5MissingRowErr(err) {
+		if _, rebuildErr := db.ExecContext(ctx, `INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild');`); rebuildErr == nil {
+			return runChunksFTSQuery(ctx, db, opts, filterScope, capLimit)
+		}
+	}
+	return out, err
+}
+
+func runChunksFTSQuery(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, capLimit int) ([]chunkCandidate, error) {
 	wordReg := regexp.MustCompile(`[a-zA-Z0-9_\-]+`)
 	words := wordReg.FindAllString(strings.TrimSpace(opts.Query), -1)
 	if len(words) == 0 {
@@ -550,9 +714,13 @@ func queryChunksFTS(ctx context.Context, db *sql.DB, opts SearchOptions, filterS
 	return out, rows.Err()
 }
 
-func dbHasEmbeddings(ctx context.Context, db *sql.DB, filterScope string) (bool, error) {
+func dbHasEmbeddings(ctx context.Context, db *sql.DB, filterScope, model string) (bool, error) {
 	query := `SELECT EXISTS(SELECT 1 FROM chunks WHERE embedding IS NOT NULL`
 	var args []interface{}
+	if model != "" {
+		query += ` AND model = ?`
+		args = append(args, model)
+	}
 	if filterScope != "" && filterScope != "all" {
 		query += ` AND scope = ?`
 		args = append(args, filterScope)
@@ -570,12 +738,12 @@ func (e *Engine) HasAnyEmbeddings(ctx context.Context) bool {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if ok, err := dbHasEmbeddings(ctx, e.db, ""); err == nil && ok {
+	if ok, err := dbHasEmbeddings(ctx, e.db, "", ""); err == nil && ok {
 		return true
 	}
 	if e.sourcesDB != nil || e.sourcesDBExistsOnDisk() {
 		if sdb, err := e.ensureSourcesDB(); err == nil {
-			if ok, err := dbHasEmbeddings(ctx, sdb, ""); err == nil && ok {
+			if ok, err := dbHasEmbeddings(ctx, sdb, "", ""); err == nil && ok {
 				return true
 			}
 		}
@@ -613,7 +781,7 @@ func pushTopK(h *scoredChunkMinHeap, capLimit int, item scoredChunkID) {
 	}
 }
 
-func (e *Engine) queryTargetVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
+func (e *Engine) queryTargetVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope, model string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
 	if strings.TrimSpace(opts.NoteType) == "" && strings.TrimSpace(opts.Tag) == "" {
 		e.vecCacheMu.RLock()
 		vc := e.vecCache
@@ -627,18 +795,18 @@ func (e *Engine) queryTargetVector(ctx context.Context, db *sql.DB, opts SearchO
 				targetCache = &vc.sources
 			}
 			if targetCache != nil {
-				if res, ok, err := targetCache.queryTopK(ctx, db, filterScope, queryVec, capLimit); err == nil && ok {
+				if res, ok, err := targetCache.queryTopK(ctx, db, filterScope, model, queryVec, capLimit); err == nil && ok {
 					return res, nil
 				}
 			}
 		}
 	}
-	return queryChunksVector(ctx, db, opts, filterScope, queryVec, capLimit)
+	return queryChunksVector(ctx, db, opts, filterScope, model, queryVec, capLimit)
 }
 
 const vectorScanBatchSize = 4096
 
-func queryChunksVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
+func queryChunksVector(ctx context.Context, db *sql.DB, opts SearchOptions, filterScope, model string, queryVec []float32, capLimit int) ([]chunkCandidate, error) {
 	if capLimit <= 0 {
 		return nil, nil
 	}
@@ -656,6 +824,10 @@ func queryChunksVector(ctx context.Context, db *sql.DB, opts SearchOptions, filt
 	}
 	qb.WriteString(`WHERE c.embedding IS NOT NULL AND c.dim = ?`)
 	args = append(args, len(queryVec))
+	if model != "" {
+		qb.WriteString(` AND c.model = ?`)
+		args = append(args, model)
+	}
 
 	if filterScope != "" && filterScope != "all" {
 		if needsMetaJoin {

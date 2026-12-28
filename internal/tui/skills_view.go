@@ -10,6 +10,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 type SkillsView struct { //nolint:revive
@@ -54,7 +56,7 @@ func (v *SkillsView) loadSkills() {
 	v.isAction = append(v.isAction, true, true, true, true, true, true, true, true, true)
 
 	// AI Skills
-	skillsDir := filepath.Join(v.vaultRoot, ".agents", "skills")
+	skillsDir := filepath.Join(v.vaultRoot, filepath.FromSlash(config.SkillsDir(v.vaultRoot)))
 	entries, err := os.ReadDir(skillsDir)
 	if err == nil {
 		for _, e := range entries {

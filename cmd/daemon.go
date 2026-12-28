@@ -100,7 +100,7 @@ var daemonRunCmd = &cobra.Command{
 			searchEngine.EnableVectorCache()
 			go func() {
 				if emb := getEmbedder(); emb != nil {
-					_ = searchEngine.WarmVectorCache(cmd.Context(), emb.Dimensions())
+					_ = searchEngine.WarmVectorCache(cmd.Context(), emb.Model(), emb.Dimensions())
 				}
 			}()
 

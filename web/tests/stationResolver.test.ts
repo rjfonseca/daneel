@@ -108,12 +108,12 @@ describe('stationResolver', () => {
       attendee: 'Carlos',
       topic: 'Q3 Architecture',
       date: '2026-09-20',
-      context: 'See notes/arquitetura/gateway.md',
+      context: 'See notes/architecture/gateway.md',
     });
 
     expect(prompt).toContain('Carlos');
     expect(prompt).toContain('Q3 Architecture');
     expect(prompt).toContain('2026-09-20');
-    expect(prompt).toContain('See notes/arquitetura/gateway.md');
+    expect(prompt).toContain('See notes/architecture/gateway.md');
   });
 });

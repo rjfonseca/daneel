@@ -119,7 +119,7 @@ daneel ingest ~/Downloads/rfc.md --json
 When invoked **without positional arguments**, `daneel ingest` maintains full backwards compatibility:
 - Scans `inbox/` for candidate meeting draft notes (e.g. Google Meet or Gemini transcripts).
 - Resolves attendee tokens to people notes in `notes/people/` and updates interaction timelines.
-- Sanitizes and archives processed notes into `sources/reunioes/` (or configured meetings directory).
+- Sanitizes and archives processed notes into `sources/meetings/` (or configured meetings directory).
 - Supports `--zip <path>` to process an exported Google Meet zip archive directly.
 - Supports `--clean` (default: true) to remove original raw drafts after processing.
 

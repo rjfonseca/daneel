@@ -3,7 +3,7 @@ import Graph from 'graphology';
 import { TrafficSimulator } from '../src/lib/trafficSimulation';
 
 describe('TrafficSimulator (Galactic Ships)', () => {
-  it('deve inicializar naves ao longo de arestas reais do grafo', () => {
+  it('initializes photons along real graph edges', () => {
     const graph = new Graph();
     graph.addNode('starA');
     graph.addNode('starB');
@@ -23,7 +23,7 @@ describe('TrafficSimulator (Galactic Ships)', () => {
     });
   });
 
-  it('deve avançar o progresso das naves ao atualizar deltaTime', () => {
+  it('advances photon progress when updating deltaTime', () => {
     const graph = new Graph();
     graph.addNode('starA');
     graph.addNode('starB');
@@ -33,11 +33,11 @@ describe('TrafficSimulator (Galactic Ships)', () => {
     const ship = sim.getShips()[0];
     const initialProgress = ship.progress;
 
-    sim.update(0.5); // avança 0.5s
+    sim.update(0.5); // advance 0.5s
     expect(ship.progress).not.toBe(initialProgress);
   });
 
-  it('deve utilizar posições de tela da viewport e velocidade constante em pixels', () => {
+  it('uses viewport screen positions to compute edge transit distance', () => {
     const graph = new Graph();
     graph.addNode('starA');
     graph.addNode('starB');
@@ -46,12 +46,12 @@ describe('TrafficSimulator (Galactic Ships)', () => {
     const sim = new TrafficSimulator(graph, 1);
     const viewportPositions: Record<string, { x: number; y: number }> = {
       starA: { x: 100, y: 100 },
-      starB: { x: 500, y: 100 }, // distância 400px
+      starB: { x: 500, y: 100 }, // distance 400px
     };
 
     const getPos = (id: string) => viewportPositions[id] || null;
 
-    // Atualiza com viewport
+    // Update with viewport positions
     sim.update(0.1, getPos, 1000, 800);
     const ships = sim.getShips();
     expect(ships.length).toBeGreaterThan(0);
@@ -77,4 +77,3 @@ describe('TrafficSimulator (Galactic Ships)', () => {
     expect(sim.getShips()).toHaveLength(0);
   });
 });
-

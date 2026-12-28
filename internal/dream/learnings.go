@@ -45,17 +45,17 @@ func DefaultLearnings() *AgentLearnings {
 	return &AgentLearnings{
 		LastUpdated: time.Now().Format(time.RFC3339),
 		CategoryPreferences: map[string]string{
-			"agent": "notes/ia", "mcp": "notes/ia", "rag": "notes/ia",
-			"prompt": "notes/ia", "gateway": "notes/sistemas", "proxy": "notes/sistemas",
-			"keycloak": "notes/sistemas", "service": "notes/sistemas", "rfc": "notes/processos", //nolint:misspell // canonical Portuguese vault category
-			"prd": "notes/processos", "sla": "notes/processos", "pdi": "notes/carreira", //nolint:misspell // canonical Portuguese vault category
-			"roadmap": "notes/carreira",
+			"agent": "notes/ai", "mcp": "notes/ai", "rag": "notes/ai",
+			"prompt": "notes/ai", "gateway": "notes/systems", "proxy": "notes/systems",
+			"keycloak": "notes/systems", "service": "notes/systems", "rfc": "notes/processes",
+			"prd": "notes/processes", "sla": "notes/processes", "pdi": "notes/career",
+			"roadmap": "notes/career",
 		},
 		StaffTaxonomyRules: map[string][]string{
-			"A_Estrategico":  {"rfc", "arquitetura", "visao", "longo prazo", "estrategia", "plataforma", "architecture", "vision", "strategy"},
-			"B_ImpactoLocal": {"fix", "bug", "pentest", "rate limit", "sdk", "mr", "pr", "poc", "refactor"},
-			"C_GlueWork":     {"1:1", "mentoria", "alinhamento", "code review", "facilita", "entrevista", "mentorship", "alignment"},
-			"E_Overhead":     {"all-hands", "bimestral", "institucional", "slack", "email", "administrative"},
+			"A_Strategic":   {"rfc", "arquitetura", "visao", "longo prazo", "estrategia", "plataforma", "architecture", "vision", "strategy"},
+			"B_LocalImpact": {"fix", "bug", "pentest", "rate limit", "sdk", "mr", "pr", "poc", "refactor"},
+			"C_GlueWork":    {"1:1", "mentoria", "alinhamento", "code review", "facilita", "entrevista", "mentorship", "alignment"},
+			"E_Overhead":    {"all-hands", "bimestral", "institucional", "slack", "email", "administrative"},
 		},
 		BusinessInitiativesKeywords: map[string][]string{
 			"Cloud & Infrastructure":     {"cloud", "kubernetes", "infra", "gateway", "service mesh", "terraform"},
@@ -123,7 +123,7 @@ func LoadLearnings(vaultRoot string) *AgentLearnings {
 	return &l
 }
 
-// RecordFeedback saves a feedback entry into JSON cache and appends to meta/guias/aprendizados-agente.md.
+// RecordFeedback saves a feedback entry into JSON cache and appends to the resolved learnings guide.
 func RecordFeedback(vaultRoot string, topic string, feedbackType string, action string, note string) error {
 	return RecordFeedbackWithAgent(vaultRoot, topic, feedbackType, action, note, "agent")
 }
@@ -153,10 +153,10 @@ func RecordFeedbackWithAgent(vaultRoot string, topic string, feedbackType string
 		return err
 	}
 
-	// Append to meta/guias/aprendizados-agente.md (or fallback meta/guias/agente-evolucao.md)
-	docPath := filepath.Join(vaultRoot, "meta", "guias", "aprendizados-agente.md")
+	// Append to resolved learnings guide (or fallback evolution log)
+	docPath := filepath.Join(vaultRoot, filepath.FromSlash(config.LearningsGuidePath(vaultRoot)))
 	if _, err := os.Stat(docPath); os.IsNotExist(err) {
-		altPath := filepath.Join(vaultRoot, "meta", "guias", "agente-evolucao.md")
+		altPath := filepath.Join(vaultRoot, filepath.FromSlash(config.EvolutionLogPath(vaultRoot)))
 		if _, err := os.Stat(altPath); err == nil {
 			docPath = altPath
 		}
@@ -165,7 +165,7 @@ func RecordFeedbackWithAgent(vaultRoot string, topic string, feedbackType string
 	if err == nil {
 		docContent := string(docData)
 		logLine := fmt.Sprintf("- **%s:** [%s] %s ➔ %s. %s\n", entry.Date, strings.ToUpper(feedbackType), topic, action, note)
-		historicLogRegex := regexp.MustCompile(`(## 📝 \d+\. Log Histórico de Feedbacks[^\n]*\n\n)`)
+		historicLogRegex := regexp.MustCompile(`(## 📝 \d+\.(?: Feedback History Log| Log Histórico de Feedbacks)[^\n]*\n\n)`)
 		if historicLogRegex.MatchString(docContent) {
 			docContent = historicLogRegex.ReplaceAllString(docContent, "${1}"+logLine)
 			if err := safefile.WriteFile(vaultRoot, docPath, []byte(docContent), 0600); err != nil {

@@ -10,7 +10,7 @@ test.describe('App Initialization Guardrails', () => {
     expect(loadedFonts).toContain('loaded');
   });
 
-  test('Deve carregar a página inicial sem NENHUM erro no console ou falha do React', async ({ page }) => {
+  test('loads the home page without any console errors or React failures', async ({ page }) => {
     const errors: string[] = [];
 
     // Capture console errors

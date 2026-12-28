@@ -238,14 +238,15 @@ func (s *GraphServer) GetGalaxy(
 		nodes = []*graphv1.Node{}
 	}
 
-	// Auto-discovery and auto-indexing for daily/ notes on disk
-	dailyDir := filepath.Join(vaultDir, "daily")
+	// Auto-discovery and auto-indexing for daily notes on disk
+	dailyRel := config.DailyDir(vaultDir)
+	dailyDir := filepath.Join(vaultDir, filepath.FromSlash(dailyRel))
 	if entries, err := os.ReadDir(dailyDir); err == nil {
 		for _, entry := range entries {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 				continue
 			}
-			relPath := filepath.ToSlash(filepath.Join("daily", entry.Name()))
+			relPath := filepath.ToSlash(filepath.Join(dailyRel, entry.Name()))
 			if indexedPaths[relPath] {
 				continue
 			}
@@ -838,14 +839,22 @@ func (s *GraphServer) ExecuteRoutine(
 		if s.engine != nil {
 			idxCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			indexed, _, _ := s.engine.IndexVault(idxCtx, nil, false)
+			var dirs []string
+			if s.cfg != nil {
+				dirs = s.cfg.GetIndexedDirs()
+			}
+			indexed, updated, _ := s.engine.IndexVault(idxCtx, dirs, false)
 			_ = stream.Send(&graphv1.RoutineOutputEvent{
-				Line: fmt.Sprintf("✅ Synaptic graph indexed (%d notes updated).", indexed),
+				Line: fmt.Sprintf("✅ Synaptic graph indexed (%d new, %d updated).", indexed, updated),
 			})
 		}
 	case "index", "reindex":
 		if s.engine != nil {
-			indexed, duration, err := s.engine.IndexVault(ctx, nil, false)
+			var dirs []string
+			if s.cfg != nil {
+				dirs = s.cfg.GetIndexedDirs()
+			}
+			indexed, updated, err := s.engine.IndexVault(ctx, dirs, false)
 			if err != nil {
 				recordRun(1, fmt.Sprintf("Index error: %v", err), err.Error())
 				_ = stream.Send(&graphv1.RoutineOutputEvent{
@@ -857,7 +866,7 @@ func (s *GraphServer) ExecuteRoutine(
 				return nil
 			}
 			_ = stream.Send(&graphv1.RoutineOutputEvent{
-				Line: fmt.Sprintf("✅ Indexed %d notes in %v.", indexed, duration),
+				Line: fmt.Sprintf("✅ Indexed %d new, %d updated notes.", indexed, updated),
 			})
 		}
 	case "session_mining", "audit", "sessions":
@@ -913,8 +922,8 @@ func (s *GraphServer) isAISkill(routine string) bool {
 		return true
 	}
 
-	// Check if directory exists in .agents/skills
-	skillsDir := filepath.Join(s.vaultDir, ".agents", "skills", norm)
+	// Check if directory exists in the resolved skills directory
+	skillsDir := filepath.Join(s.vaultDir, filepath.FromSlash(config.SkillsDir(s.vaultDir)), norm)
 	if fi, err := os.Stat(skillsDir); err == nil && fi.IsDir() {
 		return true
 	}
@@ -1078,7 +1087,7 @@ func (s *GraphServer) buildSkillPrompt(skillName string, params map[string]strin
 	norm := strings.ToLower(skillName)
 
 	// Check if SKILL.md exists
-	skillMdPath := filepath.Join(s.vaultDir, ".agents", "skills", skillName, "SKILL.md")
+	skillMdPath := filepath.Join(s.vaultDir, filepath.FromSlash(config.SkillsDir(s.vaultDir)), skillName, "SKILL.md")
 	var skillProtocol string
 	if data, err := os.ReadFile(skillMdPath); err == nil {
 		skillProtocol = string(data)
@@ -1268,8 +1277,8 @@ func (s *GraphServer) GetRoutinesOverview(
 		})
 	}
 
-	// Discover AI skills in .agents/skills
-	skillsDir := filepath.Join(s.vaultDir, ".agents", "skills")
+	// Discover AI skills in the resolved skills directory
+	skillsDir := filepath.Join(s.vaultDir, filepath.FromSlash(config.SkillsDir(s.vaultDir)))
 	entries, err := os.ReadDir(skillsDir)
 	if err == nil {
 		for _, e := range entries {
@@ -1744,7 +1753,7 @@ func (s *GraphServer) GetCognitiveTelemetry(
 		Bottlenecks:      make([]string, 0),
 		InducedSyntheses: make([]string, 0),
 		RecentEvals:      make([]*graphv1.AgentEvalItem, 0),
-		EvolutionLogPath: "meta/guias/agente-evolucao.md",
+		EvolutionLogPath: config.EvolutionLogPath(s.vaultDir),
 	}
 
 	// 1. Try reading latest dream report from .daneel/cache/dream_handoff.json

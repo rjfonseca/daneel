@@ -10,8 +10,8 @@ describe('StellarClassification', () => {
   describe('classifyStar', () => {
     it('classifies Quasars for super-hubs (connections >= 15) modified recently (<= 7 days)', () => {
       const quasarNode = {
-        id: 'notes/arquitetura/hexagonal.md',
-        category: 'arquitetura',
+        id: 'notes/architecture/hexagonal.md',
+        category: 'architecture',
         modTime: NOW - 2 * 86400, // 2 days ago
         connections: 28,
       };
@@ -86,8 +86,8 @@ describe('StellarClassification', () => {
 
     it('classifies Yellow Suns (G) for notes modified between 7 and 20 days', () => {
       const matureNote = {
-        id: 'notes/carreira/staff-engine.md',
-        category: 'carreira',
+        id: 'notes/career/staff-engine.md',
+        category: 'career',
         modTime: NOW - 14 * 86400, // 14 days ago
         connections: 8,
       };
@@ -101,8 +101,8 @@ describe('StellarClassification', () => {
 
     it('classifies Orange Stars (K) for mature notes (> 20 days) with at least 3 connections', () => {
       const connectedOldNote = {
-        id: 'notes/sistemas/kafka.md',
-        category: 'sistemas',
+        id: 'notes/systems/kafka.md',
+        category: 'systems',
         modTime: NOW - 45 * 86400, // 45 days ago
         connections: 5,
       };
@@ -116,8 +116,8 @@ describe('StellarClassification', () => {
 
     it('classifies Red Dwarfs (M) for mature notes (> 20 days) with exactly 2 connections', () => {
       const stableReference = {
-        id: 'notes/padroes/solid.md',
-        category: 'padroes',
+        id: 'notes/patterns/solid.md',
+        category: 'patterns',
         modTime: NOW - 90 * 86400,
         connections: 2,
       };
@@ -137,8 +137,8 @@ describe('StellarClassification', () => {
         connections: 1,
       };
       const isolatedNode = {
-        id: 'notes/rascunhos/ideia.md',
-        category: 'rascunhos',
+        id: 'notes/drafts/idea.md',
+        category: 'drafts',
         modTime: NOW - 30 * 86400,
         connections: 0,
       };

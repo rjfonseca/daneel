@@ -51,8 +51,8 @@ describe('cameraMath module tests', () => {
       expect(res.ratio).toBeLessThanOrEqual(0.55);
     });
 
-    it('fits cluster of 30 nodes (e.g. Arquitetura) comfortably within 75-80% of screen', () => {
-      // Simulates real notes/arquitetura span: spanX ~ 0.33, spanY ~ 0.32
+    it('fits cluster of 30 nodes (e.g. Architecture) comfortably within 75-80% of screen', () => {
+      // Simulates real notes/architecture span: spanX ~ 0.33, spanY ~ 0.32
       const points: Array<{ x: number; y: number }> = [];
       for (let i = 0; i < 30; i++) {
         points.push({

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/dream"
 	"github.com/rjfonseca/daneel/internal/search"
 )
@@ -317,7 +318,7 @@ func (e *AgentEvaluator) ApplyReport(ctx context.Context, report *AgentEvalRepor
 		return fmt.Errorf("vault root not configured, cannot persist agent evals")
 	}
 
-	// 1. Record each finding as cognitive feedback in meta/guias/aprendizados-agente.md
+	// 1. Record each finding as cognitive feedback in the resolved learnings guide
 	for _, res := range report.Results {
 		select {
 		case <-ctx.Done():
@@ -339,30 +340,30 @@ func (e *AgentEvaluator) ApplyReport(ctx context.Context, report *AgentEvalRepor
 		}
 	}
 
-	// 2. Sync to meta/dashboard-metricas.md
-	UpdateDashboardMetricasEvals(e.opts.VaultRoot, report)
+	// 2. Sync to the resolved metrics dashboard
+	UpdateMetricsDashboardEvals(e.opts.VaultRoot, report)
 
 	return nil
 }
 
-// UpdateDashboardMetricasEvals updates or appends the Agent Evals telemetry section in meta/dashboard-metricas.md.
-func UpdateDashboardMetricasEvals(vaultRoot string, report *AgentEvalReport) {
-	dashPath := filepath.Join(vaultRoot, "meta", "dashboard-metricas.md")
+// UpdateMetricsDashboardEvals updates or appends the Agent Evals telemetry section in the metrics dashboard.
+func UpdateMetricsDashboardEvals(vaultRoot string, report *AgentEvalReport) {
+	dashPath := filepath.Join(vaultRoot, filepath.FromSlash(config.MetricsDashboardPath(vaultRoot)))
 	data, err := os.ReadFile(dashPath) //nolint:gosec
 	if err != nil {
 		return
 	}
 
 	var sb strings.Builder
-	sb.WriteString("## 🤖 3. Telemetria de Agentes & Evals (Missed Opportunities)\n")
-	fmt.Fprintf(&sb, "- **Última Avaliação:** %s (Janela: %s)\n", time.Now().Format("2006-01-02 15:04"), report.Since)
-	fmt.Fprintf(&sb, "- **Total de Interações Escaneadas:** %d turnos\n", report.ScannedInteractions)
-	fmt.Fprintf(&sb, "- **Deltas Suspeitos Identificados:** %d\n", report.SuspiciousDeltas)
-	fmt.Fprintf(&sb, "- **Missed Opportunities (Falha de Autonomia do Agente):** %d\n", report.MissedOpportunities)
-	fmt.Fprintf(&sb, "- **Knowledge Gaps (Falha de Cobertura do Cofre):** %d\n", report.KnowledgeGaps)
+	sb.WriteString("## 🤖 3. Agent Telemetry & Evals (Missed Opportunities)\n")
+	fmt.Fprintf(&sb, "- **Last Evaluation:** %s (Window: %s)\n", time.Now().Format("2006-01-02 15:04"), report.Since)
+	fmt.Fprintf(&sb, "- **Total Scanned Interactions:** %d turns\n", report.ScannedInteractions)
+	fmt.Fprintf(&sb, "- **Suspicious Deltas Identified:** %d\n", report.SuspiciousDeltas)
+	fmt.Fprintf(&sb, "- **Missed Opportunities (Agent Autonomy Gap):** %d\n", report.MissedOpportunities)
+	fmt.Fprintf(&sb, "- **Knowledge Gaps (Vault Coverage Gap):** %d\n", report.KnowledgeGaps)
 
 	content := string(data)
-	evalsSectionRegex := regexp.MustCompile(`(?s)## 🤖 3\. Telemetria de Agentes & Evals.*?(?:\n## |\z)`)
+	evalsSectionRegex := regexp.MustCompile(`(?s)## 🤖 3\. (?:Agent Telemetry & Evals|Telemetria de Agentes & Evals).*?(?:\n## |\z)`)
 
 	if evalsSectionRegex.MatchString(content) {
 		content = evalsSectionRegex.ReplaceAllStringFunc(content, func(m string) string {

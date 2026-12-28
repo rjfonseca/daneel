@@ -73,7 +73,7 @@ func (h *GitLabHarvester) HarvestUser(userName string, limit int) (*HarvestStats
 
 func (h *GitLabHarvester) harvestProjects(projects []glProject) (*HarvestStats, error) {
 	start := time.Now()
-	outputDir := filepath.Join(h.vaultRoot, "sources", "gitlab")
+	outputDir := filepath.Join(h.vaultRoot, filepath.FromSlash(config.SourcesDir(h.vaultRoot)), "gitlab")
 	cacheFile := resolveHarvestCachePath(h.vaultRoot, "gitlab_harvest_cache.json")
 	legacyCacheFile := filepath.Join(h.vaultRoot, ".agents", "cache", "gitlab_harvest_cache.json")
 	cache := loadCacheWithFallback(cacheFile, legacyCacheFile)

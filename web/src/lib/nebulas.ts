@@ -6,8 +6,8 @@ export const STORAGE_KEY_MAX_NEBULAS = 'daneel_max_nebulas';
 /**
  * Checks if a category corresponds to a direct child directory of `notes/`.
  * E.g.:
- * - "notes/arquitetura" -> true
- * - "notes/carreira" -> true
+ * - "notes/architecture" -> true
+ * - "notes/career" -> true
  * - "notes/ia" -> true
  * - "notes/ia/agentes" -> false (subdirectory)
  * - "sources/plans" -> false (outside notes)
@@ -104,7 +104,7 @@ export function resolveProjectCategory(
       return { category: 'sources', displayName: 'SOURCES', sector: 'sources', sectorDisplayName: 'SOURCES', isProject: true };
     }
 
-    const provider = parts[1]; // e.g. github, gitlab, jira, reunioes, relatorios
+    const provider = parts[1]; // e.g. github, gitlab, jira, meetings, reports
 
     // GitHub: sources/github/<owner>/<repo>/... -> sources/github/<owner>/<repo>
     if (provider === 'github' || provider === 'github.com') {
@@ -243,7 +243,7 @@ export function resolveProjectCategory(
       };
     }
 
-    // Other sources: e.g. sources/jira/post-mortems, sources/reunioes, sources/relatorios
+    // Other sources: e.g. sources/jira/post-mortems, sources/meetings, sources/reports
     if (parts.length >= 3) {
       const srcName = parts[1];
       const sub = parts[2];

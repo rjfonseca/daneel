@@ -330,7 +330,7 @@ func (m *AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd = m.setActiveTab(ViewSearch)
 				if m.searchView != nil {
 					m.searchView.searchInput.SetValue(filepath)
-					// Em vez de depender do FTS5 que pode não indexar a string exata do caminho, injetamos diretamente:
+					// Inject directly instead of relying on FTS5, which may not index the exact path string:
 					m.searchView.results = []search.SearchResult{
 						{
 							RelPath: filepath,

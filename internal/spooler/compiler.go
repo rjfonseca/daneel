@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 // Compiler synthesizes raw JSONL spool buffers into durable, OKF-compliant Markdown
@@ -146,7 +148,7 @@ func (c *Compiler) CompileSessionContext(ctx context.Context, sessionID string) 
 	}
 
 	fileName := fmt.Sprintf("%s-%s.md", startTime.Format("2006-01-02-15-04"), strings.ToLower(strings.ReplaceAll(agent, " ", "-")))
-	destDir := filepath.Join(c.vaultRoot, "inbox", "sessions")
+	destDir := filepath.Join(c.vaultRoot, filepath.FromSlash(config.SessionsDir(c.vaultRoot)))
 	if err := os.MkdirAll(destDir, 0750); err != nil {
 		return "", fmt.Errorf("failed to create inbox/sessions directory: %w", err)
 	}

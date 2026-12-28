@@ -1,14 +1,14 @@
 /**
- * Classificação Astrofísica de Notas (A Galáxia do Conhecimento)
+ * Astrophysical Classification of Notes (The Knowledge Galaxy)
  *
- * Mapeia notas para o espectro astrofísico real com base em:
- * 1. Energia Térmica / Cinética: Recência de edição (mtime) espelhando a Lei de Wien
- *    (Radiação de alta frequência/azul para recém-nascidas até infravermelho/marrom para frias).
- * 2. Massa Gravitacional: Grau de conexões reais da rede.
- * 3. Fenômenos Cósmicos Especiais:
- *    - Quasares: Super-hubs ativos com massa e energia extremas.
- *    - Pulsares: Emissão periódica rítmica (notas daily recentes).
- *    - Anãs Marrons: Corpos subestelares de baixa massa/energia que formam a poeira estelar de fundo.
+ * Maps notes onto an astrophysical spectrum based on:
+ * 1. Thermal / Kinetic Energy: edit recency (mtime) mirroring Wien's law
+ *    (high-frequency blue radiation for recent notes down to red/brown for older ones).
+ * 2. Gravitational Mass: real network connection degree.
+ * 3. Special Cosmic Phenomena:
+ *    - Quasars: active super-hubs with extreme mass and energy.
+ *    - Pulsars: rhythmic periodic beacons (recent daily notes).
+ *    - Brown Dwarfs: low-mass/low-energy substellar leaf nodes forming background dust.
  */
 
 export type StellarClass =
@@ -138,10 +138,10 @@ export const STELLAR_SPECTRUM_LEGEND = [
 ];
 
 /**
- * Classifica um nó com base em idade (modTime em segundos) e conexões.
+ * Classifies a node based on age (modTime in seconds) and connection degree.
  *
- * @param node Objeto de nó contendo id, modTime, connections e category
- * @param nowTimestampSec Timestamp Unix atual opcional em segundos (para determinismo de testes)
+ * @param node Node object containing id, modTime, connections, and category
+ * @param nowTimestampSec Optional current Unix timestamp in seconds (for deterministic tests)
  */
 export function classifyStar(node: NodeLike, nowTimestampSec?: number): StellarAttributes {
   const now = nowTimestampSec !== undefined ? nowTimestampSec : Date.now() / 1000;
@@ -150,7 +150,7 @@ export function classifyStar(node: NodeLike, nowTimestampSec?: number): StellarA
   if (node.modTime !== undefined && node.modTime !== null) {
     const rawVal = typeof node.modTime === 'bigint' ? Number(node.modTime) : Number(node.modTime);
     if (!Number.isNaN(rawVal) && rawVal > 0) {
-      // Se maior que 100 bilhões, assume milissegundos
+      // If larger than 100 billion, assume milliseconds
       modSec = rawVal > 1e11 ? rawVal / 1000 : rawVal;
     }
   }
@@ -233,34 +233,34 @@ export function classifyStar(node: NodeLike, nowTimestampSec?: number): StellarA
     };
   }
 
-  // 1. Quasar: Super-Hub Ativo (massa de conexões altíssima + recência recente)
+  // 1. Quasar: Active Super-Hub (very high connection mass + recent activity)
   if (connections >= 15 && daysOld <= 7) {
     return STELLAR_CLASSES.QUASAR;
   }
 
-  // 2. Pulsar: Registro diário contínuo emitindo pulsos (daily notes recentes)
+  // 2. Pulsar: Continuous daily log beacon (recent daily notes)
   const isDaily = category === 'daily' || id.startsWith('daily/') || id.includes('/daily/');
   if (isDaily && daysOld <= 3) {
     return STELLAR_CLASSES.PULSAR;
   }
 
-  // 3. Gigante Azul (O/B): Notas hiperativas/jovens
+  // 3. Blue Giant (O/B): Hyperactive / newly updated notes
   if (daysOld <= 3) {
     return STELLAR_CLASSES.BLUE_GIANT;
   }
 
-  // 4. Estrela Branca/Ciano (A/F): Notas da última semana
+  // 4. White/Cyan Star (A/F): Notes updated within the last week
   if (daysOld <= 7) {
     return STELLAR_CLASSES.WHITE_CYAN;
   }
 
-  // 5. Anã Amarela (G): Maturidade estelar (1 a 3 semanas)
+  // 5. Yellow Dwarf (G): Mature stars (1 to 3 weeks old)
   if (daysOld <= 20) {
     return STELLAR_CLASSES.YELLOW_SUN;
   }
 
-  // 6. Conhecimento Antigo / Consolidado (> 20 dias):
-  // Dividido pela gravidade / densidade de conexões
+  // 6. Older / Consolidated Knowledge (> 20 days):
+  // Split by gravitational / connection density
   if (connections >= 3) {
     return STELLAR_CLASSES.ORANGE_STAR;
   }
@@ -269,6 +269,6 @@ export function classifyStar(node: NodeLike, nowTimestampSec?: number): StellarA
     return STELLAR_CLASSES.RED_DWARF;
   }
 
-  // Folhas ou nós quase isolados: Anãs Marrons (subestelar)
+  // Leaf or near-isolated nodes: Brown Dwarfs (substellar)
   return STELLAR_CLASSES.BROWN_DWARF;
 }

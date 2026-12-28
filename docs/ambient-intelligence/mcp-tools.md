@@ -13,8 +13,8 @@ Returns the user's current spatial presence:
   ```json
   {
     "surface": "web",
-    "active_note_path": "notes/arquitetura/hexagonal.md",
-    "focused_sector": "notes/arquitetura",
+    "active_note_path": "notes/architecture/hexagonal.md",
+    "focused_sector": "notes/architecture",
     "selected_text": "domain layer invariants",
     "updated_at": "2026-09-10T17:30:00Z"
   }
@@ -32,7 +32,7 @@ Opens and focuses a note on the user's screen.
 ### `ui_focus_domain` (alias: `ui_focus_sector`)
 Frames the Web Galaxy camera around a specific conceptual knowledge domain, nebula, or group.
 - **Input**:
-  - `domain` (string, required): Domain, group, or category name to focus on (e.g., `notes/arquitetura`, `sources/gitlab`). Legacy parameter `sector` is supported as an alias.
+  - `domain` (string, required): Domain, group, or category name to focus on (e.g., `notes/architecture`, `sources/gitlab`). Legacy parameter `sector` is supported as an alias.
 
 ### `ui_flash_notification`
 Renders a cybernetic glassmorphism HUD notification toast on the user's screen.
@@ -70,7 +70,7 @@ Instant (< 3ms) full-text search across the Second Brain using SQLite FTS5, BM25
 - **Input**:
   - `query` (string, optional): Search terms or concept.
   - `scope` (string, optional): Scope filter (`all`, `tech`, `meta`, `daily`, `inbox`, `sources`).
-  - `note_type` (string, optional): Faceted filter by OKF type (e.g. `rfc`, `adr`, `arquitetura`, `person`, `processo`).
+  - `note_type` (string, optional): Faceted filter by OKF type (e.g. `rfc`, `adr`, `architecture`, `person`, `process`).
   - `tag` (string, optional): Filter by specific tag (e.g. `kafka`, `ci-cd`).
   - `limit` (integer, optional): Maximum results to return (default: 10).
 
@@ -177,7 +177,7 @@ Audits recent AI agent session history (Antigravity, Claude Code, Cursor) to det
 - **Input**:
   - `since` (string, optional): Time window for session analysis (e.g. `'24h'`, `'48h'`, `'72h'`). Defaults to `'48h'`.
   - `agent` (string, optional): Filter by agent framework (`'all'`, `'antigravity'`, `'claude-code'`, `'cursor'`). Defaults to `'all'`.
-  - `apply` (boolean, optional): When true, persists discovered learnings to `meta/guias/aprendizados-agente.md` and updates `meta/dashboard-metricas.md`. Defaults to `false`.
+  - `apply` (boolean, optional): When true, persists discovered learnings to `meta/guides/agent-learnings.md` and updates `meta/metrics-dashboard.md`. Defaults to `false`.
 - **Output**: Formatted Markdown report detailing scanned interactions, suspicious deltas, missed opportunities with vault notes, and knowledge gaps with recommendations.
 
 ## 5. Agent Optimization & Dynamic Execution Tools

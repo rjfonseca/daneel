@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +74,7 @@ func (c *Compiler) CollectTelemetry(year int, semester int) (*Telemetry, error) 
 		activities[arch.ID] = []string{}
 	}
 
-	dailyDir := filepath.Join(c.vaultRoot, "daily")
+	dailyDir := filepath.Join(c.vaultRoot, filepath.FromSlash(config.DailyDir(c.vaultRoot)))
 	if _, err := os.Stat(dailyDir); os.IsNotExist(err) {
 		return &Telemetry{
 			Hours:           hours,
@@ -125,13 +124,7 @@ func (c *Compiler) CollectTelemetry(year int, semester int) (*Telemetry, error) 
 			var rawFM map[string]interface{}
 			if err := yaml.Unmarshal([]byte(m[1]), &rawFM); err == nil {
 				for _, arch := range archetypes {
-					// We support standard `tempo-ID` format
-					key := fmt.Sprintf("tempo-%s", arch.ID)
-					t := toFloat(rawFM[key])
-					if t == 0 {
-						// Fallback to strict ID for custom targets
-						t = toFloat(rawFM[arch.ID])
-					}
+					t := config.LookupArchetypeHours(rawFM, arch.ID)
 					hours[arch.ID] += t
 					dayTotal += t
 				}
@@ -190,10 +183,8 @@ func (c *Compiler) CollectTelemetry(year int, semester int) (*Telemetry, error) 
 
 // LoadMetas loads all individual career goal documents for the year.
 func (c *Compiler) LoadMetas(year int) ([]MetaItem, error) {
-	metasDir := filepath.Join(c.vaultRoot, "notes", "carreira")
-	if _, err := os.Stat(metasDir); os.IsNotExist(err) {
-		metasDir = filepath.Join(c.vaultRoot, "meta", "carreira")
-	}
+	careerRel := config.CareerDir(c.vaultRoot)
+	metasDir := filepath.Join(c.vaultRoot, filepath.FromSlash(careerRel))
 	var items []MetaItem
 
 	if _, err := os.Stat(metasDir); os.IsNotExist(err) {
@@ -205,9 +196,23 @@ func (c *Compiler) LoadMetas(year int) ([]MetaItem, error) {
 		return nil, err
 	}
 
-	prefix := fmt.Sprintf("meta-individual-%d-", year)
+	prefixes := []string{
+		fmt.Sprintf("goal-%d-", year),
+		fmt.Sprintf("individual-goal-%d-", year),
+		fmt.Sprintf("meta-individual-%d-", year),
+	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		matched := false
+		for _, p := range prefixes {
+			if strings.HasPrefix(entry.Name(), p) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
 			continue
 		}
 
@@ -228,7 +233,7 @@ func (c *Compiler) LoadMetas(year int) ([]MetaItem, error) {
 		}
 
 		items = append(items, MetaItem{
-			File:        filepath.ToSlash(filepath.Join("notes", "carreira", entry.Name())),
+			File:        filepath.ToSlash(filepath.Join(careerRel, entry.Name())),
 			Title:       title,
 			Description: desc,
 		})
@@ -239,10 +244,7 @@ func (c *Compiler) LoadMetas(year int) ([]MetaItem, error) {
 
 // CollectPeopleImpact scans people profiles and counts interaction evidence.
 func (c *Compiler) CollectPeopleImpact() ([]PersonImpact, error) {
-	peopleDir := filepath.Join(c.vaultRoot, "notes", "pessoas")
-	if _, err := os.Stat(peopleDir); os.IsNotExist(err) {
-		peopleDir = filepath.Join(c.vaultRoot, "meta", "pessoas")
-	}
+	peopleDir := filepath.Join(c.vaultRoot, filepath.FromSlash(config.PeopleDir(c.vaultRoot)))
 	var people []PersonImpact
 
 	if _, err := os.Stat(peopleDir); os.IsNotExist(err) {
@@ -257,7 +259,7 @@ func (c *Compiler) CollectPeopleImpact() ([]PersonImpact, error) {
 	datePattern := regexp.MustCompile(`-\s+\*\*\d{4}-\d{2}-\d{2}\*\*`)
 
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || entry.Name() == "moc-pessoas.md" {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") || config.IsPeopleMOC(entry.Name()) {
 			continue
 		}
 
@@ -272,13 +274,13 @@ func (c *Compiler) CollectPeopleImpact() ([]PersonImpact, error) {
 			name = strings.TrimSpace(m[1])
 		}
 
-		cargo := "Engenharia"
-		if m := regexp.MustCompile(`\*\*Cargo / Papel:\*\*\s*(.*?)$`).FindStringSubmatch(content); len(m) > 1 {
+		cargo := "Engineering"
+		if m := regexp.MustCompile(`(?i)\*\*(?:Role|Cargo / Papel):\*\*\s*(.*?)$`).FindStringSubmatch(content); len(m) > 1 {
 			cargo = strings.TrimSpace(m[1])
 		}
 
-		squad := "Engenharia"
-		if m := regexp.MustCompile(`\*\*Squad / Tribo:\*\*\s*(.*?)$`).FindStringSubmatch(content); len(m) > 1 {
+		squad := "Engineering"
+		if m := regexp.MustCompile(`(?i)\*\*(?:Squad / Team|Squad / Tribo):\*\*\s*(.*?)$`).FindStringSubmatch(content); len(m) > 1 {
 			squad = strings.TrimSpace(m[1])
 		}
 
@@ -329,8 +331,11 @@ func (c *Compiler) Compile(year int, semester int, outputFile string) (*DossierD
 	}
 	periodTitle := fmt.Sprintf("%d (%s)", year, semLabel)
 
+	evalDirRel := config.EvaluationsDir(c.vaultRoot)
+	careerDirRel := config.CareerDir(c.vaultRoot)
+	peopleBase := filepath.Base(config.PeopleDir(c.vaultRoot))
 	if outputFile == "" {
-		outputFile = filepath.Join(c.vaultRoot, "notes", "carreira", "avaliacoes", fmt.Sprintf("dossie-avd-%d-consolidado.md", year))
+		outputFile = filepath.Join(c.vaultRoot, filepath.FromSlash(evalDirRel), fmt.Sprintf("performance-dossier-%d-consolidated.md", year))
 	}
 	_ = os.MkdirAll(filepath.Dir(outputFile), 0750)
 
@@ -371,8 +376,8 @@ func (c *Compiler) Compile(year int, semester int, outputFile string) (*DossierD
 	sb.WriteString("type: evaluation\n")
 	fmt.Fprintf(&sb, "description: %s - %s.\n", dossierTitle, periodTitle)
 	sb.WriteString("tags:\n")
-	sb.WriteString("  - notes/carreira/avaliacoes\n")
-	sb.WriteString("  - notes/carreira\n")
+	fmt.Fprintf(&sb, "  - %s\n", evalDirRel)
+	fmt.Fprintf(&sb, "  - %s\n", careerDirRel)
 	sb.WriteString("---\n\n")
 
 	fmt.Fprintf(&sb, "# 🏆 %s — %s\n\n", dossierTitle, periodTitle)
@@ -432,7 +437,7 @@ func (c *Compiler) Compile(year int, semester int, outputFile string) (*DossierD
 		limit = len(people)
 	}
 	for _, p := range people[:limit] {
-		fmt.Fprintf(&sb, "| **%s** | %s (%s) | %d alignments | [%s](../../pessoas/%s.md) |\n", p.Name, p.Cargo, p.Squad, p.InteractionsCount, p.Slug, p.Slug)
+		fmt.Fprintf(&sb, "| **%s** | %s (%s) | %d alignments | [%s](../../%s/%s.md) |\n", p.Name, p.Cargo, p.Squad, p.InteractionsCount, p.Slug, peopleBase, p.Slug)
 	}
 	sb.WriteString("\n---\n")
 
@@ -445,26 +450,6 @@ func (c *Compiler) Compile(year int, semester int, outputFile string) (*DossierD
 	}
 
 	return dossier, nil
-}
-
-func toFloat(v interface{}) float64 {
-	if v == nil {
-		return 0
-	}
-	switch val := v.(type) {
-	case float64:
-		return val
-	case float32:
-		return float64(val)
-	case int:
-		return float64(val)
-	case int64:
-		return float64(val)
-	case string:
-		f, _ := strconv.ParseFloat(val, 64)
-		return f
-	}
-	return 0
 }
 
 func roundFloat(val float64, precision uint) float64 {

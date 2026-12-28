@@ -53,7 +53,7 @@ var harvestCmd = &cobra.Command{
 				}
 				if harvestReindex && (stats.TotalReposIndexed > 0 || stats.TotalGroupsIndexed > 0) {
 					if engine, err := search.Open(cfg.DBPath, cfg.VaultPath); err == nil {
-						idx, upd, _ := engine.IndexVault(cmd.Context(), cfg.GetIndexedDirs(), false)
+						idx, upd, _ := engine.IndexVault(cmd.Context(), []string{"sources"}, false)
 						_ = engine.Close()
 						fmt.Printf("   🔄 SQLite FTS5 index updated (%d new, %d modified)\n", idx, upd)
 					}
@@ -205,9 +205,9 @@ var harvestCmd = &cobra.Command{
 			}
 
 			if harvestReindex && totalDownloaded > 0 {
-				fmt.Println("\n🔄 Reindexing Vault with new documents...")
+				fmt.Println("\n🔄 Reindexing sources with new documents...")
 				if engine, err := search.Open(cfg.DBPath, cfg.VaultPath); err == nil {
-					idx, upd, _ := engine.IndexVault(cmd.Context(), cfg.GetIndexedDirs(), false)
+					idx, upd, _ := engine.IndexVault(cmd.Context(), []string{"sources"}, false)
 					engine.Close() //nolint:errcheck,gosec // fully read or safe to ignore
 					fmt.Printf("   🔄 SQLite FTS5 index updated (%d new, %d modified)\n", idx, upd)
 				}
@@ -304,10 +304,10 @@ var harvestPruneCmd = &cobra.Command{
 
 			if !harvestDryRun && stats.TotalRemoved > 0 && harvestReindex {
 				if !jsonOut {
-					fmt.Println("\n🔄 Reindexing Vault after pruning...")
+					fmt.Println("\n🔄 Reindexing sources after pruning...")
 				}
 				if engine, err := search.Open(cfg.DBPath, cfg.VaultPath); err == nil {
-					idx, upd, _ := engine.IndexVault(cmd.Context(), cfg.GetIndexedDirs(), false)
+					idx, upd, _ := engine.IndexVault(cmd.Context(), []string{"sources"}, false)
 					engine.Close() //nolint:errcheck,gosec // fully read or safe to ignore
 					if !jsonOut {
 						fmt.Printf("   🔄 SQLite FTS5 index updated (%d new, %d modified)\n", idx, upd)

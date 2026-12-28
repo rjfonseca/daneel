@@ -10,6 +10,11 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/safefile"
 	"github.com/rjfonseca/daneel/internal/vault"
 )
@@ -41,7 +46,7 @@ type DenseCategory struct {
 
 // TriageInboxItems scans inbox/ and assigns promotion scores.
 func TriageInboxItems(vaultRoot string, learnings *AgentLearnings) []InboxTriageItem {
-	inboxDir := filepath.Join(vaultRoot, "inbox")
+	inboxDir := filepath.Join(vaultRoot, filepath.FromSlash(config.InboxDir(vaultRoot)))
 	var triaged []InboxTriageItem
 
 	if _, err := os.Stat(inboxDir); os.IsNotExist(err) {
@@ -69,7 +74,7 @@ func TriageInboxItems(vaultRoot string, learnings *AgentLearnings) []InboxTriage
 		lineCount := len(lines)
 
 		score := 50
-		suggestedCategory := "notes/engenharia"
+		suggestedCategory := "notes/engineering"
 
 		// Apply learned keyword heuristics
 		lower := strings.ToLower(content)
@@ -136,9 +141,52 @@ func TriageInboxItems(vaultRoot string, learnings *AgentLearnings) []InboxTriage
 	return triaged
 }
 
-// DiscoverEmergingConcepts parses daily notes for latent concepts.
+var genericConceptNoise = map[string]bool{
+	"link": true, "aqui": true, "here": true, "doc": true, "docs": true,
+	"pr": true, "mr": true, "issue": true, "ticket": true,
+	"referencia": true, "reference": true, "artigo": true, "article": true,
+	"video": true, "post": true, "readme": true, "fonte": true, "source": true,
+}
+
+var (
+	reConceptChecklist  = regexp.MustCompile(`^\[[ xX]\]`)
+	reConceptBoldPrefix = regexp.MustCompile(`^\*\*([^*]+)\*\*\s*(?::|—|–|\s-\s)`)
+	reConceptCodePrefix = regexp.MustCompile("^`([^`]+)`\\s*(?::|—|–|\\s-\\s)")
+	reConceptMDLink     = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)]+)\)`)
+	reConceptBareURL    = regexp.MustCompile(`https?://\S+`)
+	reConceptOnlyDigits = regexp.MustCompile(`^[0-9\-/:.\s]+$`)
+	reConceptNonAlnum   = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+)
+
+func boundedSlugify(s string, maxLen int) string {
+	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	normalized, _, _ := transform.String(t, strings.ToLower(s))
+	slug := strings.Trim(reConceptNonAlnum.ReplaceAllString(normalized, "-"), "-")
+	if maxLen <= 0 || len(slug) <= maxLen {
+		return slug
+	}
+	cut := slug[:maxLen]
+	if slug[maxLen] != '-' {
+		if lastDash := strings.LastIndexByte(cut, '-'); lastDash > maxLen/3 {
+			cut = cut[:lastDash]
+		}
+	}
+	return strings.Trim(cut, "-")
+}
+
+func sanitizeMOCTitle(title string) string {
+	clean := reConceptMDLink.ReplaceAllString(title, "$1")
+	clean = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(clean, "$1")
+	clean = strings.ReplaceAll(clean, "[", "")
+	clean = strings.ReplaceAll(clean, "]", "")
+	clean = strings.ReplaceAll(clean, "\r", " ")
+	clean = strings.ReplaceAll(clean, "\n", " ")
+	return strings.TrimSpace(strings.Join(strings.Fields(clean), " "))
+}
+
+// DiscoverEmergingConcepts parses daily notes for concise, deduplicated latent concepts.
 func DiscoverEmergingConcepts(vaultRoot string, targetDate string) []EmergingConcept {
-	dailyFile := filepath.Join(vaultRoot, "daily", targetDate+".md")
+	dailyFile := filepath.Join(vaultRoot, filepath.FromSlash(config.DailyDir(vaultRoot)), targetDate+".md")
 	var concepts []EmergingConcept
 
 	data, err := os.ReadFile(dailyFile) //nolint:gosec // intentional
@@ -147,39 +195,84 @@ func DiscoverEmergingConcepts(vaultRoot string, targetDate string) []EmergingCon
 	}
 
 	lines := strings.Split(string(data), "\n")
-	inConhecimento := false
-	urlRegex := regexp.MustCompile(`\[([^\]]+)\]\((https?://[^\)]+)\)`)
+	inKnowledge := false
+	seen := make(map[string]bool)
 
 	for _, l := range lines {
 		trimmed := strings.TrimSpace(l)
 		if strings.HasPrefix(trimmed, "##") {
-			if strings.Contains(strings.ToLower(trimmed), "conhecimento") {
-				inConhecimento = true
+			lowerHeading := strings.ToLower(trimmed)
+			if strings.Contains(lowerHeading, "knowledge") || strings.Contains(lowerHeading, "discoveries") || strings.Contains(lowerHeading, "conhecimento") {
+				inKnowledge = true
 				continue
 			} else { //nolint:revive
-				inConhecimento = false
+				inKnowledge = false
 			}
 		}
 
-		if inConhecimento && (strings.HasPrefix(trimmed, "-") || strings.HasPrefix(trimmed, "*")) {
-			clean := strings.Trim(trimmed, "- *\r\t")
-			urlMatch := urlRegex.FindStringSubmatch(clean)
+		if !inKnowledge || (!strings.HasPrefix(trimmed, "-") && !strings.HasPrefix(trimmed, "*")) {
+			continue
+		}
 
-			title := clean
-			sourceURL := ""
-			if len(urlMatch) > 2 {
-				title = urlMatch[1]
+		// Strip only the single markdown bullet prefix so leading **bold** or `code` markers stay intact.
+		clean := strings.TrimSpace(trimmed[1:])
+		if clean == "" || reConceptChecklist.MatchString(clean) {
+			continue
+		}
+
+		title := ""
+		sourceURL := ""
+
+		if bm := reConceptBoldPrefix.FindStringSubmatch(clean); len(bm) > 1 {
+			title = strings.TrimSpace(bm[1])
+		} else if cm := reConceptCodePrefix.FindStringSubmatch(clean); len(cm) > 1 {
+			title = strings.TrimSpace(cm[1])
+		} else if urlMatch := reConceptMDLink.FindStringSubmatch(clean); len(urlMatch) > 2 {
+			// If the bullet is mostly just a markdown link, use its label; reject long prose sentences wrapping a link.
+			stripped := strings.TrimSpace(reConceptMDLink.ReplaceAllString(clean, ""))
+			stripped = strings.Trim(stripped, " -—–:.,;()")
+			if len(stripped) <= 25 {
+				title = strings.TrimSpace(urlMatch[1])
 				sourceURL = urlMatch[2]
+			} else {
+				continue
 			}
+		} else {
+			noURL := strings.TrimSpace(reConceptBareURL.ReplaceAllString(clean, ""))
+			title = strings.Trim(noURL, " *`\"'-—–:.,;")
+		}
 
-			if len(title) > 3 {
-				concepts = append(concepts, EmergingConcept{
-					Title:     title,
-					SourceURL: sourceURL,
-					Context:   clean,
-				})
+		if sourceURL == "" {
+			if um := reConceptBareURL.FindString(clean); um != "" {
+				sourceURL = um
 			}
 		}
+
+		title = strings.TrimSpace(title)
+		if len(title) < 4 || len(title) > 80 {
+			continue
+		}
+		if len(strings.Fields(title)) > 8 {
+			continue
+		}
+		if reConceptOnlyDigits.MatchString(title) {
+			continue
+		}
+		if genericConceptNoise[strings.ToLower(title)] {
+			continue
+		}
+
+		slug := boundedSlugify(title, 60)
+		if len(slug) < 3 || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+
+		concepts = append(concepts, EmergingConcept{
+			Title:     title,
+			SourceURL: sourceURL,
+			Context:   clean,
+		})
 	}
 
 	return concepts
@@ -235,7 +328,8 @@ func SyncMOCs(vaultRoot string, autoFix bool) ([]string, error) {
 					catTitle = string(runes)
 				}
 				var sb strings.Builder
-				fmt.Fprintf(&sb, "---\ntype: moc\ntags:\n  - notes/moc\n---\n# 🗺️ MOC: %s\n\n> **Master Index:** [Master MOC](../moc-indice-geral.md)\n\n## 📚 Indexed Notes\n", catTitle)
+				masterMOCBase := filepath.Base(config.MasterMOCPath(vaultRoot))
+				fmt.Fprintf(&sb, "---\ntype: moc\ntags:\n  - notes/moc\n---\n# 🗺️ MOC: %s\n\n> **Master Index:** [Master MOC](../%s)\n\n## 📚 Indexed Notes\n", catTitle, masterMOCBase)
 
 				for _, f := range noteFiles {
 					noteData, err := os.ReadFile(filepath.Join(catDir, f.Name())) //nolint:gosec // intentional
@@ -244,11 +338,14 @@ func SyncMOCs(vaultRoot string, autoFix bool) ([]string, error) {
 					if err == nil {
 						nc := string(noteData)
 						if tm := regexp.MustCompile(`(?m)^#\s+(.*?)$`).FindStringSubmatch(nc); len(tm) > 1 {
-							title = strings.TrimSpace(tm[1])
+							title = sanitizeMOCTitle(tm[1])
 						}
 						if dm := regexp.MustCompile(`(?m)^description:\s*["']?(.*?)["']?$`).FindStringSubmatch(nc); len(dm) > 1 {
 							desc = strings.TrimSpace(dm[1])
 						}
+					}
+					if title == "" {
+						title = strings.TrimSuffix(f.Name(), ".md")
 					}
 					fmt.Fprintf(&sb, "\n- [%s](%s) — %s\n", title, f.Name(), desc)
 				}
@@ -277,6 +374,11 @@ func SyncMOCs(vaultRoot string, autoFix bool) ([]string, error) {
 					break
 				}
 			}
+			if !indexed && (strings.Contains(mocContent, "]("+f.Name()+")") ||
+				strings.Contains(mocContent, "[["+fNameNoExt+"]]") ||
+				strings.Contains(mocContent, "[["+f.Name()+"]]")) {
+				indexed = true
+			}
 			if !indexed {
 				rel := fmt.Sprintf("notes/%s/%s", cat.Name(), f.Name())
 				missingNotes = append(missingNotes, rel)
@@ -287,7 +389,10 @@ func SyncMOCs(vaultRoot string, autoFix bool) ([]string, error) {
 						nc := string(noteData)
 						title := fNameNoExt
 						if tm := regexp.MustCompile(`(?m)^#\s+(.*?)$`).FindStringSubmatch(nc); len(tm) > 1 {
-							title = strings.TrimSpace(tm[1])
+							title = sanitizeMOCTitle(tm[1])
+						}
+						if title == "" {
+							title = fNameNoExt
 						}
 
 						desc := "Technical note."
@@ -295,7 +400,11 @@ func SyncMOCs(vaultRoot string, autoFix bool) ([]string, error) {
 							desc = strings.TrimSpace(dm[1])
 						}
 
-						appendEntry := fmt.Sprintf("\n- [%s](%s) — %s\n", title, f.Name(), desc)
+						prefix := "\n"
+						if strings.HasSuffix(mocContent, "\n") {
+							prefix = ""
+						}
+						appendEntry := fmt.Sprintf("%s- [%s](%s) — %s\n", prefix, title, f.Name(), desc)
 						mocData = append(mocData, []byte(appendEntry)...)
 						mocContent = string(mocData)
 						if err := safefile.WriteFile(vaultRoot, mocFile, mocData, 0600); err != nil {
@@ -346,7 +455,7 @@ func AuditGraphDensity(vaultRoot string) ([]DenseCategory, error) {
 			dense = append(dense, DenseCategory{
 				Category:   cat.Name(),
 				Count:      count,
-				Suggestion: fmt.Sprintf("A categoria `notes/%s/` possui %d notas. Considere criar sub-MOCs ou tópicos temáticos específicos.", cat.Name(), count),
+				Suggestion: fmt.Sprintf("Category `notes/%s/` has %d notes. Consider creating sub-MOCs or more specific thematic topics.", cat.Name(), count),
 			})
 		}
 	}

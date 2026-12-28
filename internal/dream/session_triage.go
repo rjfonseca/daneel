@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 // SessionLogTriage represents a parsed agent session log from inbox/sessions/.
@@ -22,7 +24,7 @@ type SessionLogTriage struct {
 
 // TriageSessionLogs reads all session markdown logs in inbox/sessions/ and extracts structured metadata.
 func TriageSessionLogs(vaultRoot string) []SessionLogTriage {
-	sessionsDir := filepath.Join(vaultRoot, "inbox", "sessions")
+	sessionsDir := filepath.Join(vaultRoot, filepath.FromSlash(config.SessionsDir(vaultRoot)))
 	entries, err := os.ReadDir(sessionsDir)
 	if err != nil {
 		return nil

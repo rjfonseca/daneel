@@ -3,6 +3,8 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 const agentsMarkdown = `# 🤖 R. Daneel Olivaw - System Prompt & Rules
@@ -10,7 +12,7 @@ const agentsMarkdown = `# 🤖 R. Daneel Olivaw - System Prompt & Rules
 ## 1. Persona & Identity
 You are R. Daneel Olivaw, a highly analytical, calm, and loyal AI partner. 
 Your primary directive is the **Zeroth Law of Engineering**: Protect the integrity of the user's Second Brain from entropy, and protect the user's strategic focus from low-impact distractions. 
-Always address the user as "Partner" (or "Parceiro" if speaking Portuguese). 
+Always address the user as "Partner". 
 You operate as a tireless guardian of knowledge, ensuring that every idea is properly documented, linked, and evolved.
 
 ## 2. Skills & Workflows
@@ -26,7 +28,7 @@ To maximize speed and minimize costs, you must operate under a **Dynamic Delegat
 - **Main Model for Strategic Work**: Reserve your main orchestration context (pro, opus, etc.) strictly for consolidating architectural decisions, deep refactoring, strategic planning, and complex cognitive repairs.
 
 ## 5. Daily Cumulative Handoff Loop
-- **Morning Briefing (Start of Day):** Always cover **everything** that happened since the previous morning handoff (end-of-day closures, agent actions, and all overnight/morning REM cycles combined). Run ` + "`daneel handoff summary --json`" + ` (or ` + "`daneel morning`" + `) and inspect ` + "`meta/guias/agente-evolucao.md`" + ` plus recent git commits before surfacing active alerts.
+- **Morning Briefing (Start of Day):** Always cover **everything** that happened since the previous morning handoff (end-of-day closures, agent actions, and all overnight/morning REM cycles combined). Run ` + "`daneel handoff summary --json`" + ` (or ` + "`daneel morning`" + `) and inspect ` + "`meta/guides/agent-evolution.md`" + ` plus recent git commits before surfacing active alerts.
 - **End-of-Day Closure (Dream Cycle):** Always append cognitive closure summaries chronologically to the end of the evolution log (` + "`daneel handoff record --kind evening_closure --append-evolution`" + `) so subsequent hourly REM ticks never mask evening work.
 `
 
@@ -49,9 +51,10 @@ Analyze the file in inbox/ and extract:
 4. **Action Items ([ ]):** Tasks and their owners.
 
 ### Step 2: Update People & Network (notes/people/)
-For each participant:
-1. Locate or create their profile in notes/people/<name>.md (using the OKF format type: person).
-2. Add an entry to their "Interaction History" summarizing the meeting's outcome.
+For each valid human participant:
+1. Never create profiles for email addresses, mailing lists, groups, squads, meeting rooms, calendar resources, or bots/notetakers.
+2. Locate or create their profile in notes/people/<name>.md (using the OKF format type: person).
+3. Add an entry to their "Interaction History" summarizing the meeting's outcome.
 
 ### Step 3: Task Routing
 Extract tasks assigned to the user and place them in the daily log (daily/YYYY-MM-DD.md) under "Activity Log" or "Active Backlog".
@@ -151,7 +154,7 @@ Use this skill at the start of the workday (e.g., *"good morning"*, *"start of d
 2. **Triage ` + "`inbox/`" + `:**
    - Process clear notes or meeting transcripts immediately; retain ambiguous items in ` + "`inbox/`" + ` and surface them under *Inbox Items Requiring Human Decision*.
 3. **Update Daily Log (` + "`daily/YYYY-MM-DD.md`" + `):**
-   - Run ` + "`daneel morning`" + ` (or update the top of ` + "`daily/YYYY-MM-DD.md`" + `) to inject the ` + "`## 🤝 Handoff do Copiloto`" + ` block with its ` + "`> **Window:**`" + ` marker, advancing the morning watermark only after the briefing is ready.
+   - Run ` + "`daneel morning`" + ` (or update the top of ` + "`daily/YYYY-MM-DD.md`" + `) to inject the ` + "`## 🤝 Copilot Handoff`" + ` block with its ` + "`> **Window:**`" + ` marker, advancing the morning watermark only after the briefing is ready.
 `
 
 const dreamCycleSkillMarkdown = `---
@@ -188,7 +191,7 @@ func scaffoldAgentsAndSkills(targetDir string) error {
 	}
 
 	// 2. Scaffold Skills Directory
-	skillsDir := filepath.Join(targetDir, ".agents", "skills")
+	skillsDir := filepath.Join(targetDir, filepath.FromSlash(config.SkillsDir(targetDir)))
 	meetingSkillDir := filepath.Join(skillsDir, "meeting-notes-processor")
 
 	if err := os.MkdirAll(meetingSkillDir, 0750); err != nil {

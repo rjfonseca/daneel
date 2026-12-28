@@ -185,11 +185,11 @@ Discutimos a migração orbital.
 		t.Errorf("expected meeting ingestion output, got: %s", out)
 	}
 
-	// Verify meeting file was processed and moved to sources/reunioes/
-	meetingsDir := filepath.Join(vault, "sources", "reunioes")
+	// Verify meeting file was processed and moved to sources/meetings/
+	meetingsDir := filepath.Join(vault, "sources", "meetings")
 	entries, err := os.ReadDir(meetingsDir)
 	if err != nil || len(entries) == 0 {
-		t.Fatalf("expected meeting note in sources/reunioes, got err: %v, entries: %d", err, len(entries))
+		t.Fatalf("expected meeting note in sources/meetings, got err: %v, entries: %d", err, len(entries))
 	}
 }
 

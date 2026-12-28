@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/rjfonseca/daneel/internal/config"
 )
 
 type TUICommandMsg struct { //nolint:revive
@@ -17,7 +19,14 @@ type TUIStateQueryMsg struct { //nolint:revive
 	ReplyChan chan map[string]interface{}
 }
 
-func StartMCPServer(p *tea.Program) { //nolint:revive
+func StartMCPServer(p *tea.Program, addr ...string) { //nolint:revive
+	bindAddr := ""
+	if len(addr) > 0 {
+		bindAddr = addr[0]
+	}
+	if bindAddr == "" {
+		bindAddr = config.ResolveTuiBridgeAddr("")
+	}
 	go func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/state", func(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +52,7 @@ func StartMCPServer(p *tea.Program) { //nolint:revive
 			p.Send(msg)
 			w.WriteHeader(http.StatusOK)
 		})
-		// Listen on a local port dedicated to Daneel TUI MCP
-		_ = http.ListenAndServe("127.0.0.1:43210", mux) //nolint:gosec // intentional
+		// Listen on a configurable localhost address dedicated to Daneel TUI MCP
+		_ = http.ListenAndServe(bindAddr, mux) //nolint:gosec // intentional
 	}()
 }
