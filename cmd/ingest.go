@@ -25,13 +25,13 @@ var (
 	ingestReindex    bool
 	ingestZipFile    string
 	ingestCleanInbox bool
+	ingestSync       bool
 )
 
 var ingestCmd = &cobra.Command{
-	Use:     "ingest [paths...]",
-	Aliases: []string{"import", "process"},
-	Short:   "Ingest files, directories, or meeting notes into the Second Brain",
-	Args:    cobra.ArbitraryArgs,
+	Use:   "ingest [paths...]",
+	Short: "Ingest files, directories, or meeting notes into the Second Brain",
+	Args:  cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		if cfg == nil {
 			return errors.New("configuration not initialized")
@@ -129,6 +129,10 @@ var ingestCmd = &cobra.Command{
 				return fmt.Errorf("ingest failed: %s", strings.Join(combinedReport.Errors, "; "))
 			}
 
+			if combinedReport.TotalProcessed > 0 {
+				autoSyncVault(cmd.Context(), nil, "chore(ingest): ingest files into vault", ingestSync)
+			}
+
 			return nil
 		}
 
@@ -200,6 +204,10 @@ var ingestCmd = &cobra.Command{
 			}
 		}
 
+		if rep.TotalProcessed > 0 {
+			autoSyncVault(cmd.Context(), nil, "docs(meetings): ingest meeting notes", ingestSync)
+		}
+
 		return nil
 	},
 }
@@ -211,5 +219,6 @@ func init() {
 	ingestCmd.Flags().BoolVar(&ingestReindex, "reindex", true, "Reindex SQLite FTS5 after ingestion")
 	ingestCmd.Flags().StringVarP(&ingestZipFile, "zip", "z", "", "Path to a .zip archive containing Google Meet exports")
 	ingestCmd.Flags().BoolVarP(&ingestCleanInbox, "clean", "c", true, "Remove original raw file from inbox/ after successful processing")
+	ingestCmd.Flags().BoolVar(&ingestSync, "sync", true, "Auto-commit and push ingested vault changes")
 	RootCmd.AddCommand(ingestCmd)
 }

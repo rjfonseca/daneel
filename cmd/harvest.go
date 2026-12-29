@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/daemon"
 	"github.com/rjfonseca/daneel/internal/harvester"
 	"github.com/rjfonseca/daneel/internal/search"
@@ -24,13 +25,13 @@ var (
 	harvestReindex bool
 	harvestToken   string
 	harvestType    string
+	harvestSync    bool
 )
 
 var harvestCmd = &cobra.Command{
-	Use:     "harvest [gitlab|github|jira] [target]",
-	Aliases: []string{"fetch-docs", "scrape-docs"},
-	Short:   "Resilient technical documentation harvester for GitLab and GitHub repositories",
-	Args:    cobra.MinimumNArgs(0),
+	Use:   "harvest [gitlab|github|jira] [target]",
+	Short: "Resilient technical documentation harvester for GitLab and GitHub repositories",
+	Args:  cobra.MinimumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return daemon.RunOrDelegate(cmd.Context(), "harvest", args, func() error {
 			headerStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
@@ -62,6 +63,7 @@ var harvestCmd = &cobra.Command{
 					_ = cli.PublishUIEvent(4, "", "")
 					_ = cli.Close()
 				}
+				autoSyncVault(cmd.Context(), []string{config.SourcesDir(cfg.VaultPath)}, "chore(harvest): reconcile sources catalog", harvestSync)
 				return nil
 			}
 
@@ -218,6 +220,9 @@ var harvestCmd = &cobra.Command{
 					_ = cli.PublishUIEvent(4, "", "")
 					_ = cli.Close()
 				}
+				if !harvestDryRun {
+					autoSyncVault(cmd.Context(), []string{config.SourcesDir(cfg.VaultPath)}, "chore(harvest): sync harvested sources", harvestSync)
+				}
 			}
 			return anyErr
 		})
@@ -320,6 +325,7 @@ var harvestPruneCmd = &cobra.Command{
 					_ = cli.PublishUIEvent(4, "", "")
 					_ = cli.Close()
 				}
+				autoSyncVault(cmd.Context(), []string{config.SourcesDir(cfg.VaultPath)}, "chore(harvest): prune orphaned sources", harvestSync)
 			}
 			return nil
 		})
@@ -334,11 +340,13 @@ func init() {
 	harvestCmd.Flags().BoolVarP(&harvestReindex, "reindex", "r", true, "Automatically reindex SQLite FTS5 if documents are changed")
 	harvestCmd.Flags().StringVarP(&harvestToken, "token", "t", "", "Authentication token (or use environment variables)")
 	harvestCmd.Flags().StringVar(&harvestType, "type", "", "Target type: 'org' (default) or 'user'")
+	harvestCmd.Flags().BoolVar(&harvestSync, "sync", true, "Auto-commit and push harvested sources/ changes")
 
 	harvestPruneCmd.Flags().BoolVar(&harvestDryRun, "dry-run", false, "Perform dry-run without removing files")
 	harvestPruneCmd.Flags().BoolVar(&harvestRemote, "remote", true, "Query remote APIs (GitLab/GitHub) to discover remote orphans")
 	harvestPruneCmd.Flags().BoolVarP(&harvestReindex, "reindex", "r", true, "Automatically reindex SQLite FTS5 after pruning")
 	harvestPruneCmd.Flags().StringVarP(&harvestToken, "token", "t", "", "Authentication token (or use environment variables)")
+	harvestPruneCmd.Flags().BoolVar(&harvestSync, "sync", true, "Auto-commit and push pruned sources/ changes")
 
 	harvestCmd.AddCommand(harvestCatalogCmd)
 	harvestCmd.AddCommand(harvestPruneCmd)

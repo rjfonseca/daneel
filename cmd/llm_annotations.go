@@ -24,10 +24,7 @@ type llmAnnotationSpec struct {
 
 const llmUsageTemplate = `Usage:{{if .Runnable}}
   {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
-  {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
-
-Aliases:
-  {{.NameAndAliases}}{{end}}{{if .HasExample}}
+  {{.CommandPath}} [command]{{end}}{{if .HasExample}}
 
 Examples:
 {{.Example}}{{end}}{{if llmDetail .}}
@@ -153,6 +150,7 @@ func init() {
 		{resolveCmd, llmModeNone, ""},
 		{routeCmd, llmModeNone, ""},
 		{searchCmd, llmModeNone, ""},
+		{syncCmd, llmModeNone, ""},
 		{telemetryCmd, llmModeNone, ""},
 		{tidyCmd, llmModeNone, ""},
 		{tuiCmd, llmModeNone, ""},

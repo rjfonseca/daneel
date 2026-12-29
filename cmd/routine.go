@@ -384,6 +384,8 @@ var routineExecCmd = &cobra.Command{
 				cmdArgs = []string{"--recent=7"}
 			case "harvest":
 				cmdName = "harvest"
+			case "sync":
+				cmdName = "sync"
 			default:
 				if strings.HasPrefix(name, "harvest:") {
 					platform := strings.TrimPrefix(name, "harvest:")

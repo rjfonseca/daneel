@@ -25,18 +25,18 @@ var (
 	tidyAction string
 	tidyNote   string
 	tidyForce  bool
+	tidySync   bool
 )
 
 var tidyCmd = &cobra.Command{
-	Use:     "tidy",
-	Aliases: []string{"consolidate", "sync", "hygiene", "clean"},
-	Short:   "Runs deterministic vault hygiene: WikiLinks conversion, MOC synchronization, people timeline sync, and FTS5 indexing",
+	Use:   "tidy",
+	Short: "Runs deterministic vault hygiene: WikiLinks conversion, MOC synchronization, people timeline sync, and FTS5 indexing",
 	Long: `⚡ Daneel Tidy (Deterministic Vault Hygiene & Synchronization)
 
 Performs ultra-fast local maintenance on the Vault (< 50ms):
 • Converts [[WikiLinks]] to canonical relative Markdown links
 • Synchronizes orphan notes into their respective thematic MOCs
-• Catalogs local workspace repositories (~/Work) and updates systems MOC
+• Catalogs local workspace repositories (configured workspace directory) and updates systems MOC
 • Synchronizes colleague interaction timelines from daily logs
 • Audits graph density and pre-indexes SQLite FTS5 database`,
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
@@ -183,7 +183,7 @@ Performs ultra-fast local maintenance on the Vault (< 50ms):
 		}
 
 		// 7. MOCs & Workspace
-		fmt.Println("\n7. 🗺️ Seldon Index & Galactic Workspace Sync (~/Work):")
+		fmt.Println("\n7. 🗺️ Seldon Index & Galactic Workspace Sync:")
 		if len(report.MissingMOCs) > 0 {
 			fmt.Printf("   ✅ %d note(s) mapped into thematic MOCs.\n", len(report.MissingMOCs))
 		} else {
@@ -259,6 +259,10 @@ Performs ultra-fast local maintenance on the Vault (< 50ms):
 		fmt.Println(lore.FormatQuote(lore.GetRandomQuote()))
 		fmt.Println()
 
+		if !tidyNoFix {
+			autoSyncVault(cmd.Context(), nil, "chore(tidy): deterministic vault hygiene", tidySync)
+		}
+
 		return nil
 	},
 }
@@ -271,5 +275,6 @@ func init() {
 	tidyCmd.Flags().StringVar(&tidyAction, "action", "", "Learned action or category")
 	tidyCmd.Flags().StringVar(&tidyNote, "note", "", "Additional context note")
 	tidyCmd.Flags().BoolVar(&tidyForce, "force", false, "Force full vault scan, bypassing incremental mtime watermarks")
+	tidyCmd.Flags().BoolVar(&tidySync, "sync", true, "Auto-commit and push vault hygiene changes")
 	RootCmd.AddCommand(tidyCmd)
 }

@@ -21,9 +21,8 @@ var (
 )
 
 var projectsCmd = &cobra.Command{
-	Use:     "projects [query]",
-	Aliases: []string{"repos", "proj"},
-	Short:   "Instant (< 3ms) search across local Git repositories in ~/Work without filesystem overhead",
+	Use:   "projects [query]",
+	Short: "Instant (< 3ms) search across local Git repositories in the configured workspace directory without filesystem overhead",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		query := strings.Join(args, " ")
 

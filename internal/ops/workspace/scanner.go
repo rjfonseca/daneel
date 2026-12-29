@@ -499,20 +499,40 @@ func (s *Scanner) buildVaultMapping() map[string]string {
 	return mapping
 }
 
+// displayWorkRoot formats s.workRoot using a ~/ prefix when located inside the user's home directory.
+func (s *Scanner) displayWorkRoot() string {
+	if s.workRoot == "" {
+		return "~/Work"
+	}
+	cleanRoot := filepath.Clean(s.workRoot)
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cleanHome := filepath.Clean(home)
+		if cleanRoot == cleanHome {
+			return "~"
+		}
+		sep := string(filepath.Separator)
+		if strings.HasPrefix(cleanRoot, cleanHome+sep) {
+			return "~" + filepath.ToSlash(strings.TrimPrefix(cleanRoot, cleanHome))
+		}
+	}
+	return cleanRoot
+}
+
 // GenerateMOCContent renders the full markdown MOC for all workspace repositories.
 func (s *Scanner) GenerateMOCContent(rep *WorkspaceReport) string {
 	var sb strings.Builder
+	workLabel := s.displayWorkRoot()
 
 	sb.WriteString("---\n")
 	sb.WriteString("type: organization\n")
-	sb.WriteString("description: Map of Content (MOC) of all Git repositories cloned in ~/Work with tech stack, status, and Vault connections.\n")
+	fmt.Fprintf(&sb, "description: Map of Content (MOC) of all Git repositories cloned in %s with tech stack, status, and Vault connections.\n", workLabel)
 	sb.WriteString("tags:\n")
 	sb.WriteString("  - meta/workspace\n")
 	sb.WriteString("  - organization/work\n")
 	sb.WriteString("---\n\n")
 
-	sb.WriteString("# 🗺️ MOC: Workspace (~/Work)\n\n")
-	fmt.Fprintf(&sb, "Automated catalog of **%d local Git repositories** in `~/Work`, mapping technology stacks, architectural roles, active branches, and links to Second Brain notes.\n\n", rep.TotalRepos)
+	fmt.Fprintf(&sb, "# 🗺️ MOC: Workspace (%s)\n\n", workLabel)
+	fmt.Fprintf(&sb, "Automated catalog of **%d local Git repositories** in `%s`, mapping technology stacks, architectural roles, active branches, and links to Second Brain notes.\n\n", rep.TotalRepos, workLabel)
 	statusParts := []string{
 		fmt.Sprintf("%d clean repositories", rep.CleanCount),
 	}

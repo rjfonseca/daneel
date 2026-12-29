@@ -4,6 +4,7 @@ package dream
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -166,6 +167,61 @@ func TestFullDreamCycle_MissingWorkspaceHome(t *testing.T) {
 	path := filepath.Join(vaultDir, "notes", "organization", "moc-workspace-work.md")
 	if _, err := os.ReadFile(path); err != nil {
 		t.Fatalf("expected a catalog inside the vault: %v", err)
+	}
+}
+
+func TestFullDreamCycle_RespectsConfiguredWorkDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	repoDir := filepath.Join(home, "Projects", "github.com", "acme", "demo-app")
+	if err := os.MkdirAll(repoDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init", "-b", "main")
+	runGit("config", "user.email", "ada@example.com")
+	runGit("config", "user.name", "Ada Lovelace")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# demo-app\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "init")
+
+	vaultDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vaultDir, ".daneel.yaml"), []byte("workspace:\n  work_dir: \"~/Projects\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := NewDreamEngine(vaultDir).RunFullCycle("2026-10-20", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.WorkspaceSummary == nil || report.WorkspaceSummary.TotalRepos != 1 {
+		t.Fatalf("expected 1 repo from ~/Projects, got %+v", report.WorkspaceSummary)
+	}
+
+	path := filepath.Join(vaultDir, "notes", "organization", "moc-workspace-work.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("expected a catalog inside the vault: %v", err)
+	}
+	content := string(data)
+	if !strings.Contains(content, "1 local Git repositories") {
+		t.Errorf("expected MOC to list 1 local Git repositories, got:\n%s", content)
+	}
+	if !strings.Contains(content, "~/Projects") {
+		t.Errorf("expected MOC to reference ~/Projects, got:\n%s", content)
+	}
+	if strings.Contains(content, "~/Work") {
+		t.Errorf("expected MOC not to hardcode ~/Work, got:\n%s", content)
 	}
 }
 

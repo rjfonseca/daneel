@@ -476,8 +476,11 @@ func TestRoutinesConfig(t *testing.T) {
 	if routines.Driver != "systemd" {
 		t.Errorf("expected default driver 'systemd', got %q", routines.Driver)
 	}
-	if len(routines.Items) != 4 {
-		t.Fatalf("expected 4 default routines, got %d", len(routines.Items))
+	if len(routines.Items) != 5 {
+		t.Fatalf("expected 5 default routines, got %d", len(routines.Items))
+	}
+	if syncRoutine, ok := routines.Items["sync"]; !ok || syncRoutine.Enabled || syncRoutine.Command != "sync" {
+		t.Errorf("expected sync routine disabled by default, got %+v", syncRoutine)
 	}
 	if tidy, ok := routines.Items["tidy"]; !ok || !tidy.Enabled || tidy.Schedule != "hourly" {
 		t.Errorf("expected tidy routine configured, got %+v", tidy)

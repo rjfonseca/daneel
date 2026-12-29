@@ -20,9 +20,8 @@ var (
 )
 
 var peopleCmd = &cobra.Command{
-	Use:     "people [query]",
-	Aliases: []string{"person", "who"},
-	Short:   "Search and discover colleagues and leadership profiles with compound name matching and squad/role filters",
+	Use:   "people [query]",
+	Short: "Search and discover colleagues and leadership profiles with compound name matching and squad/role filters",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		query := strings.Join(args, " ")
 

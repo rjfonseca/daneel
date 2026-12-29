@@ -20,9 +20,8 @@ var (
 )
 
 var logCmd = &cobra.Command{
-	Use:     "log",
-	Aliases: []string{"time", "daily"},
-	Short:   "Displays activity logs and time tracking metrics from daily logs",
+	Use:   "log",
+	Short: "Displays activity logs and time tracking metrics from daily logs",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		// 1. Rolling weekly comparative breakdown
 		if cmd.Flags().Changed("weeks") || logWeeks > 0 {

@@ -23,9 +23,8 @@ type InboxItem struct {
 }
 
 var inboxCmd = &cobra.Command{
-	Use:     "inbox",
-	Aliases: []string{"triage"},
-	Short:   "Lists and inspects pending items in the inbox/ directory",
+	Use:   "inbox",
+	Short: "Lists and inspects pending items in the inbox/ directory",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		inboxRel := config.InboxDir(cfg.VaultPath)
 		inboxDir := filepath.Join(cfg.VaultPath, filepath.FromSlash(inboxRel))

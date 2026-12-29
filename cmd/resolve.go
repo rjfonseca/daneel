@@ -13,10 +13,9 @@ import (
 )
 
 var resolveCmd = &cobra.Command{
-	Use:     "resolve <query>",
-	Aliases: []string{"res", "which"},
-	Short:   "Fuzzy resolve any note title, slug, or alias to its canonical vault path in < 2ms",
-	Args:    cobra.MinimumNArgs(1),
+	Use:   "resolve <query>",
+	Short: "Fuzzy resolve any note title, slug, or alias to its canonical vault path in < 2ms",
+	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		query := strings.Join(args, " ")
 

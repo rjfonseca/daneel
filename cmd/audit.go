@@ -26,9 +26,8 @@ var (
 )
 
 var auditCmd = &cobra.Command{
-	Use:     "audit",
-	Aliases: []string{"miner", "learn"},
-	Short:   "Audits agent interactions, session transcripts, and cognitive learnings",
+	Use:   "audit",
+	Short: "Audits agent interactions, session transcripts, and cognitive learnings",
 	Long: `🔍 Daneel Cognitive Auditor & Session Miner
 
 Mines AI agent transcripts (e.g. Antigravity) to continuously improve the Second Brain:
@@ -39,9 +38,8 @@ Mines AI agent transcripts (e.g. Antigravity) to continuously improve the Second
 }
 
 var auditSessionsCmd = &cobra.Command{
-	Use:     "sessions",
-	Aliases: []string{"transcripts", "history"},
-	Short:   "Audits AI agent session transcripts for corrections, skills, and evals",
+	Use:   "sessions",
+	Short: "Audits AI agent session transcripts for corrections, skills, and evals",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		d, err := time.ParseDuration(auditSince)
 		if err != nil {
@@ -149,6 +147,7 @@ var auditSessionsCmd = &cobra.Command{
 		if auditApply && !effectiveDryRun {
 			fmt.Printf("%s Successfully applied %d learnings and wrote %d skill proposals to vault.\n\n",
 				passStyle.Render("✅"), report.AppliedLearnings, report.AppliedSkills)
+			autoSyncVault(cmd.Context(), []string{"meta"}, "chore(audit): apply session learnings", auditSync)
 		} else {
 			fmt.Printf("%s Dry run mode. Run with %s to persist learnings to %s\n\n",
 				infoStyle.Render("💡"), warnStyle.Render("daneel audit sessions --apply"), passStyle.Render("meta/guides/agent-learnings.md"))
@@ -167,12 +166,12 @@ var (
 	auditAgentsClaudeDir string
 	auditAgentsCursorDir string
 	auditConsolidateDry  bool
+	auditSync            bool
 )
 
 var auditAgentsCmd = &cobra.Command{
-	Use:     "agents",
-	Aliases: []string{"evals", "agent-evals"},
-	Short:   "Audits AI agent session transcripts for missed vault opportunities and knowledge gaps",
+	Use:   "agents",
+	Short: "Audits AI agent session transcripts for missed vault opportunities and knowledge gaps",
 	Long: `🧬 Daneel Agent Evals & Agnostic Telemetry
 
 Scans interaction history across AI agents (Antigravity, Claude Code, Cursor) and classifies false negatives into:
@@ -309,6 +308,7 @@ Runs a hybrid two-phase pipeline:
 		if auditAgentsApply && !effectiveDryRun {
 			fmt.Printf("%s Successfully persisted %d eval learnings and synchronized telemetry metrics.\n\n",
 				passStyle.Render("✅"), report.AppliedCount)
+			autoSyncVault(cmd.Context(), []string{"meta"}, "chore(evals): persist agent eval learnings", auditSync)
 		} else {
 			fmt.Printf("%s Dry run mode. Run with %s to persist evals to %s and metrics.\n\n",
 				infoStyle.Render("💡"), warnStyle.Render("daneel audit agents --apply"), passStyle.Render("meta/guides/agent-learnings.md"))
@@ -355,6 +355,9 @@ var auditConsolidateCmd = &cobra.Command{
 
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✅ Archived %d calibration(s) into %s (hot cache pending: %d)\n",
 			res.ArchivedCount, strings.Join(res.ArchiveFiles, ", "), res.RemainingPending)
+		if err == nil && res.ArchivedCount > 0 {
+			autoSyncVault(cmd.Context(), []string{"meta"}, "chore(audit): consolidate learnings archive", auditSync)
+		}
 		return err
 	},
 }
@@ -376,6 +379,9 @@ func init() {
 	auditAgentsCmd.Flags().StringVar(&auditAgentsCursorDir, "cursor-dir", "", "Custom directory for Cursor workspace storage")
 
 	auditConsolidateCmd.Flags().BoolVar(&auditConsolidateDry, "dry-run", false, "Simulate archiving without modifying cache files")
+	auditSessionsCmd.Flags().BoolVar(&auditSync, "sync", true, "Auto-commit and push applied learnings")
+	auditAgentsCmd.Flags().BoolVar(&auditSync, "sync", true, "Auto-commit and push applied eval learnings")
+	auditConsolidateCmd.Flags().BoolVar(&auditSync, "sync", true, "Auto-commit and push consolidated archive")
 
 	auditCmd.AddCommand(auditSessionsCmd)
 	auditCmd.AddCommand(auditAgentsCmd)

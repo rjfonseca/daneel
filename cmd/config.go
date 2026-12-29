@@ -15,9 +15,8 @@ import (
 )
 
 var configCmd = &cobra.Command{
-	Use:     "config",
-	Aliases: []string{"info", "env"},
-	Short:   "Displays active configuration, detected paths, and XDG standards for Daneel",
+	Use:   "config",
+	Short: "Displays active configuration, detected paths, and XDG standards for Daneel",
 	Long: `Inspects and displays runtime configuration for Daneel,
 including detected Vault root, XDG paths (~/.config, ~/.cache),
 SQLite FTS5 database location, and environment variables.`,
