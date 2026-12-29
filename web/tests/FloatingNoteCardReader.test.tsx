@@ -1,6 +1,17 @@
 import { renderAsync } from './helpers/renderAsync';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+
+const { renderMermaidSvg } = vi.hoisted(() => ({
+  renderMermaidSvg: vi.fn<(source: string) => Promise<string>>().mockResolvedValue(
+    '<svg data-testid="mock-mermaid-svg"><g>Diagram</g></svg>',
+  ),
+}));
+
+vi.mock('../src/lib/mermaidRenderer', () => ({
+  renderMermaidSvg,
+}));
+
 import { FloatingNoteCard } from '../src/components/FloatingNoteCard';
 
 const baseProps = {
@@ -180,5 +191,36 @@ describe('FloatingNoteCard reader', () => {
     viewport.scrollTop = 0;
     rerender(<FloatingNoteCard {...baseProps} processedMarkdown={'A'.repeat(2000)} initialScrollTop={86} />);
     expect(viewport.scrollTop).toBe(86);
+  });
+
+  it('renders fenced mermaid blocks as diagrams while leaving other code blocks and inline code intact', async () => {
+    renderMermaidSvg.mockClear();
+    const note = [
+      'Inline `mermaid` token stays inline.',
+      '',
+      '```mermaid',
+      'graph TD',
+      '  A[Client] --> B[Service]',
+      '```',
+      '',
+      '```go',
+      'package main',
+      '```',
+    ].join('\n');
+
+    const { container } = await renderAsync(
+      <FloatingNoteCard {...baseProps} noteContent={note} processedMarkdown={note} />,
+    );
+
+    const diagram = await screen.findByTestId('mermaid-diagram');
+    expect(diagram.closest('pre')).toBeNull();
+    expect(screen.getByTestId('mock-mermaid-svg')).toBeInTheDocument();
+    expect(renderMermaidSvg).toHaveBeenCalledWith('graph TD\n  A[Client] --> B[Service]');
+
+    const goCode = container.querySelector('pre code.language-go');
+    expect(goCode?.textContent).toContain('package main');
+
+    const inlineCode = Array.from(container.querySelectorAll('p code')).find((el) => el.textContent === 'mermaid');
+    expect(inlineCode).toBeTruthy();
   });
 });
