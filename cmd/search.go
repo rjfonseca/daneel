@@ -54,10 +54,9 @@ var (
 const defaultMinimumSyncAge = 2*time.Hour + 30*time.Minute
 
 var searchCmd = &cobra.Command{
-	Use:     "search [query]",
-	Aliases: []string{"find", "q"},
-	Short:   "Full-text search in Vault via SQLite FTS5, BM25 ranking, and faceted filters",
-	Args:    cobra.ArbitraryArgs,
+	Use:   "search [query]",
+	Short: "Full-text search in Vault via SQLite FTS5, BM25 ranking, and faceted filters",
+	Args:  cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		queryStr := strings.Join(args, " ")
 		if queryStr == "" && searchType == "" && searchTag == "" {

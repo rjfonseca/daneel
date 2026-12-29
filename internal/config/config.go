@@ -873,6 +873,12 @@ func DefaultRoutinesConfig() RoutinesConfig {
 				Args:        []string{"--embed", "--embed-limit", "500"},
 				Description: "Incremental background vector embedding convergence (curated vault first, then sources)",
 			},
+			"sync": {
+				Enabled:     false,
+				Schedule:    "0 18 * * 1-5",
+				Command:     "sync",
+				Description: "End-of-day private vault commit and push (excluding public/)",
+			},
 		},
 	}
 }

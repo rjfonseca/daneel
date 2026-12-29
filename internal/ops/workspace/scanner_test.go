@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -309,5 +310,28 @@ func TestStaleDirtyRepoAndWorktreePruning(t *testing.T) {
 	outBranch3, _ := exec.Command("git", "-C", repoRecentDirty, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if got := string(outBranch3); got != "feat/recent-dirty\n" {
 		t.Errorf("expected recent-dirty to remain on 'feat/recent-dirty', got %q", got)
+	}
+}
+
+func TestGenerateMOCContent_UsesConfiguredWorkDirLabel(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	scanner := NewScanner(filepath.Join(home, "Projects"), t.TempDir())
+	content := scanner.GenerateMOCContent(&WorkspaceReport{
+		TotalRepos: 2,
+		CleanCount: 2,
+		Categories: map[string][]RepoInfo{},
+	})
+
+	if !strings.Contains(content, "# 🗺️ MOC: Workspace (~/Projects)") {
+		t.Errorf("expected MOC title to use ~/Projects, got:\n%s", content)
+	}
+	if !strings.Contains(content, "`~/Projects`") {
+		t.Errorf("expected MOC body to reference `~/Projects`, got:\n%s", content)
+	}
+	if strings.Contains(content, "~/Work") {
+		t.Errorf("expected MOC not to hardcode ~/Work, got:\n%s", content)
 	}
 }

@@ -34,9 +34,8 @@ type LintReport struct {
 var doctorForce bool
 
 var doctorCmd = &cobra.Command{
-	Use:     "doctor",
-	Aliases: []string{"lint", "check", "diagnostics"},
-	Short:   "Runs Positronic Memory & Synaptic Graph Diagnostics on the Vault",
+	Use:   "doctor",
+	Short: "Runs Positronic Memory & Synaptic Graph Diagnostics on the Vault",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		notes, err := vault.ScanVaultIncremental(cfg.VaultPath, cfg.GetIndexedDirs(), doctorForce)
 		if err != nil {

@@ -44,9 +44,8 @@ type OperationalTelemetryReport struct {
 }
 
 var telemetryCmd = &cobra.Command{
-	Use:     "telemetry",
-	Aliases: []string{"finops", "stats", "metrics"},
-	Short:   "Inspect Second Brain operational telemetry, routine weights, and AI FinOps token costs",
+	Use:   "telemetry",
+	Short: "Inspect Second Brain operational telemetry, routine weights, and AI FinOps token costs",
 	Long: `📈 Daneel Telemetry & AI FinOps Deck
 
 Inspect operational metrics, background routine weights, CLI & MCP tool invocation latency,

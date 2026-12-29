@@ -14,10 +14,9 @@ import (
 )
 
 var prepCmd = &cobra.Command{
-	Use:     "prep <person-or-topic>",
-	Aliases: []string{"preflight", "briefing", "1on1"},
-	Short:   "Generates an executive strategic briefing for 1:1 meetings and technical alignments",
-	Args:    cobra.MinimumNArgs(1),
+	Use:   "prep <person-or-topic>",
+	Short: "Generates an executive strategic briefing for 1:1 meetings and technical alignments",
+	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		query := strings.Join(args, " ")
 

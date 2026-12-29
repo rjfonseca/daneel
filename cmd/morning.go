@@ -15,6 +15,7 @@ var (
 	morningDate   string
 	morningDryRun bool
 	morningSince  string
+	morningSync   bool
 )
 
 var morningCmd = &cobra.Command{
@@ -35,6 +36,9 @@ var morningCmd = &cobra.Command{
 				return err
 			}
 			fmt.Println(string(data))
+			if !morningDryRun {
+				autoSyncVault(cmd.Context(), []string{rep.FilePath}, fmt.Sprintf("chore(daily): morning briefing scaffold %s", rep.Date), morningSync)
+			}
 			return nil
 		}
 
@@ -107,6 +111,10 @@ var morningCmd = &cobra.Command{
 			fmt.Println()
 		}
 
+		if !morningDryRun {
+			autoSyncVault(cmd.Context(), []string{rep.FilePath}, fmt.Sprintf("chore(daily): morning briefing scaffold %s", rep.Date), morningSync)
+		}
+
 		return nil
 	},
 }
@@ -115,5 +123,6 @@ func init() {
 	morningCmd.Flags().StringVarP(&morningDate, "date", "d", "", "ISO reference date (YYYY-MM-DD)")
 	morningCmd.Flags().BoolVar(&morningDryRun, "dry-run", false, "Aggregate cumulative handoff without modifying files or advancing watermark")
 	morningCmd.Flags().StringVar(&morningSince, "since", "", "Override cumulative window start timestamp (RFC3339 or YYYY-MM-DD HH:MM)")
+	morningCmd.Flags().BoolVar(&morningSync, "sync", true, "Auto-commit and push daily log scaffold")
 	RootCmd.AddCommand(morningCmd)
 }

@@ -20,9 +20,8 @@ var (
 )
 
 var guardCmd = &cobra.Command{
-	Use:     "guard [file]",
-	Aliases: []string{"audit-public", "validate-export", "laws"},
-	Short:   "Audits public notes against security firewall rules under the Four Laws of Robotics",
+	Use:   "guard [file]",
+	Short: "Audits public notes against security firewall rules under the Four Laws of Robotics",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		customRules := guard.BuildCustomPatterns(cfg.GetBlockedDomains(), cfg.GetBlockedKeywords())
 		val := guard.NewValidator(cfg.VaultPath, customRules...)

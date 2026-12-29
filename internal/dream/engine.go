@@ -280,7 +280,12 @@ func (e *DreamEngine) RunFullCycle(targetDate string, autoFix bool, dryRun bool)
 	report.DenseCategories = denseCats
 
 	// Workspace Cataloging
-	wsScanner := workspace.NewScanner("", e.vaultRoot)
+	wsCfg, _ := config.LoadConfig(e.vaultRoot, "", false)
+	workRoot := ""
+	if wsCfg != nil {
+		workRoot = wsCfg.GetWorkDir()
+	}
+	wsScanner := workspace.NewScanner(workRoot, e.vaultRoot)
 	wsRep, err := wsScanner.Scan(false)
 	if err == nil {
 		report.WorkspaceSummary = wsRep

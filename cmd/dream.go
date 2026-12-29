@@ -47,9 +47,8 @@ const defaultDreamPromptTemplate = `Execute the complete Autonomous Second Brain
 Exit silently and terminate the session upon completing all steps.`
 
 var dreamCmd = &cobra.Command{
-	Use:     "dream [flags]",
-	Aliases: []string{"rem", "sleep", "night"},
-	Short:   "Orchestrates the end-to-end cognitive REM Dream Cycle via the configured AI agent",
+	Use:   "dream [flags]",
+	Short: "Orchestrates the end-to-end cognitive REM Dream Cycle via the configured AI agent",
 	Long: `🌙 Daneel Dream: Autonomous End-to-End Cognitive REM Dream Cycle
 
 Orchestrates the complete overnight consolidation:

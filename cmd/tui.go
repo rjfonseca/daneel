@@ -16,9 +16,8 @@ import (
 )
 
 var tuiCmd = &cobra.Command{
-	Use:     "tui",
-	Aliases: []string{"ui", "browse", "dashboard"},
-	Short:   "Opens the interactive Terminal User Interface (TUI) for the Second Brain",
+	Use:   "tui",
+	Short: "Opens the interactive Terminal User Interface (TUI) for the Second Brain",
 	Long: `Opens the comprehensive Terminal User Interface (TUI) for the Second Brain,
 providing instant full-text search with Markdown preview, Staff Radar visualization,
 workspace repository catalog, people briefings, and Dream Cycle handoff.`,

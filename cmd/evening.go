@@ -11,7 +11,10 @@ import (
 	"github.com/rjfonseca/daneel/internal/ops/daily"
 )
 
-var eveningDate string
+var (
+	eveningDate string
+	eveningSync bool
+)
 
 var eveningCmd = &cobra.Command{
 	Use:   "evening",
@@ -28,6 +31,9 @@ var eveningCmd = &cobra.Command{
 				return err
 			}
 			fmt.Println(string(data))
+			if rep.Updated {
+				autoSyncVault(cmd.Context(), []string{rep.FilePath}, fmt.Sprintf("chore(daily): evening telemetry reconciliation %s", rep.Date), eveningSync)
+			}
 			return nil
 		}
 
@@ -61,11 +67,16 @@ var eveningCmd = &cobra.Command{
 			}
 		}
 
+		if rep.Updated {
+			autoSyncVault(cmd.Context(), []string{rep.FilePath}, fmt.Sprintf("chore(daily): evening telemetry reconciliation %s", rep.Date), eveningSync)
+		}
+
 		return nil
 	},
 }
 
 func init() {
 	eveningCmd.Flags().StringVarP(&eveningDate, "date", "d", "", "ISO reference date (YYYY-MM-DD)")
+	eveningCmd.Flags().BoolVar(&eveningSync, "sync", true, "Auto-commit and push daily log updates")
 	RootCmd.AddCommand(eveningCmd)
 }

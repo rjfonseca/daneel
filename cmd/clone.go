@@ -18,6 +18,7 @@ var (
 	cloneDream   bool
 	cloneNoNote  bool
 	cloneFetch   bool
+	cloneSync    bool
 )
 
 var cloneCmd = &cobra.Command{
@@ -65,6 +66,9 @@ Usage Examples:
 				return err
 			}
 			fmt.Println(string(bytes))
+			if res.VaultNotePath != "" {
+				autoSyncVault(cmd.Context(), []string{config.SystemsDir(cfg.VaultPath)}, "docs(systems): register cloned repository note", cloneSync)
+			}
 			return nil
 		}
 
@@ -112,6 +116,10 @@ Usage Examples:
 			fmt.Println()
 		}
 
+		if res.VaultNotePath != "" {
+			autoSyncVault(cmd.Context(), []string{config.SystemsDir(cfg.VaultPath)}, "docs(systems): register cloned repository note", cloneSync)
+		}
+
 		return nil
 	},
 }
@@ -121,5 +129,6 @@ func init() {
 	cloneCmd.Flags().BoolVar(&cloneDream, "dream", false, "Run Dream Cycle immediately after cloning")
 	cloneCmd.Flags().BoolVar(&cloneNoNote, "no-note", false, "Skip generating/updating the system note in the Vault")
 	cloneCmd.Flags().BoolVar(&cloneFetch, "fetch", false, "Run 'git fetch' if repository already exists locally")
+	cloneCmd.Flags().BoolVar(&cloneSync, "sync", true, "Auto-commit and push generated system note")
 	RootCmd.AddCommand(cloneCmd)
 }

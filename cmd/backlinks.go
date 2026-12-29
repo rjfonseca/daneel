@@ -14,10 +14,9 @@ import (
 )
 
 var backlinksCmd = &cobra.Command{
-	Use:     "backlinks <rel-path>",
-	Aliases: []string{"links", "b"},
-	Short:   "Lists all notes that reference a specific document",
-	Args:    cobra.MinimumNArgs(1),
+	Use:   "backlinks <rel-path>",
+	Short: "Lists all notes that reference a specific document",
+	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		target := strings.Join(args, " ")
 

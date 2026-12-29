@@ -17,12 +17,12 @@ var (
 	dossierYear     int
 	dossierSemester int
 	dossierOutput   string
+	dossierSync     bool
 )
 
 var dossierCmd = &cobra.Command{
-	Use:     "dossier",
-	Aliases: []string{"avd", "staff-avd", "report"},
-	Short:   "Compiles the Staff Engineer Performance Review Executive Dossier",
+	Use:   "dossier",
+	Short: "Compiles the Staff Engineer Performance Review Executive Dossier",
 	RunE: func(cmd *cobra.Command, args []string) error { //nolint:revive
 		if dossierYear == 0 {
 			dossierYear = time.Now().Year()
@@ -78,6 +78,8 @@ var dossierCmd = &cobra.Command{
 		fmt.Printf("🎯 Individual Goals Matched: %d goals\n", len(dossierOutputData.Metas))
 		fmt.Printf("🤝 Leadership & Supported Peers: %d colleagues with recorded history\n\n", len(dossierOutputData.PeopleImpacted))
 
+		autoSyncVault(cmd.Context(), []string{dossierOutputData.OutputFile}, "docs(career): compile executive dossier", dossierSync)
+
 		return nil
 	},
 }
@@ -86,5 +88,6 @@ func init() {
 	dossierCmd.Flags().IntVarP(&dossierYear, "year", "y", 0, "Reference year (default: current year)")
 	dossierCmd.Flags().IntVarP(&dossierSemester, "semester", "s", 0, "Specific semester (1 or 2)")
 	dossierCmd.Flags().StringVarP(&dossierOutput, "output", "o", "", "Custom path to save the Markdown dossier")
+	dossierCmd.Flags().BoolVar(&dossierSync, "sync", true, "Auto-commit and push compiled dossier")
 	RootCmd.AddCommand(dossierCmd)
 }
