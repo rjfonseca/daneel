@@ -19,6 +19,7 @@ import remarkGfm from 'remark-gfm';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { getNoteHeadings, parseNoteDocument, removeDuplicateTitleHeading } from '@/lib/noteDocument';
+import { MermaidDiagram, extractMermaidCode } from '@/components/MermaidDiagram';
 
 export interface NoteRelationRef {
   id: string;
@@ -154,6 +155,13 @@ export const FloatingNoteCard: React.FC<FloatingNoteCardProps> = ({
     h6: ({ children, ...props }: React.ComponentProps<'h6'>) => {
       const heading = headings[headingIndex.current++];
       return <h6 id={heading?.id} {...props}>{children}</h6>;
+    },
+    pre: ({ children, ...props }: React.ComponentProps<'pre'>) => {
+      const mermaidCode = extractMermaidCode(children);
+      if (mermaidCode !== null) {
+        return <MermaidDiagram chart={mermaidCode} />;
+      }
+      return <pre {...props}>{children}</pre>;
     },
     a: ({ href, children, ...props }: React.ComponentProps<'a'>) => {
       const isExternal = href?.startsWith('http://') || href?.startsWith('https://') || href?.startsWith('mailto:');

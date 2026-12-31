@@ -1,6 +1,17 @@
 import { renderAsync } from './helpers/renderAsync';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, cleanup, act } from '@testing-library/react';
+
+const { renderMermaidSvg } = vi.hoisted(() => ({
+  renderMermaidSvg: vi.fn<(source: string) => Promise<string>>().mockResolvedValue(
+    '<svg data-testid="mock-arms-mermaid-svg"><g>Arms Diagram</g></svg>',
+  ),
+}));
+
+vi.mock('../src/lib/mermaidRenderer', () => ({
+  renderMermaidSvg,
+}));
+
 import { ArmsInspectorCard } from '../src/components/ArmsInspectorCard';
 import type { UseRoutineExecutionResult } from '../src/hooks/useRoutineExecution';
 
@@ -388,5 +399,25 @@ describe('ArmsInspectorCard Component', () => {
     expect(writeTextMock).toHaveBeenCalledWith(
       "[Info] Seldon Core online\n✅ Synaptic graph indexed"
     );
+  });
+
+  it('renders fenced mermaid diagrams inside station specification markdown', async () => {
+    renderMermaidSvg.mockClear();
+    const spec = ['# Pipeline', '', '```mermaid', 'flowchart LR', '  A[Source] --> B[Index]', '```'].join('\n');
+
+    await renderAsync(
+      <ArmsInspectorCard
+        station={mockStationRoutine}
+        contentMarkdown={spec}
+        onClose={vi.fn()}
+        isConstellationActive={false}
+        onResetConstellation={vi.fn()}
+      />,
+    );
+
+    const diagram = await screen.findByTestId('mermaid-diagram');
+    expect(diagram.closest('pre')).toBeNull();
+    expect(screen.getByTestId('mock-arms-mermaid-svg')).toBeInTheDocument();
+    expect(renderMermaidSvg).toHaveBeenCalledWith('flowchart LR\n  A[Source] --> B[Index]');
   });
 });

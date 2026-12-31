@@ -28,6 +28,7 @@
     "cn": "^0.2.6",
     "graphology": "^0.26.0",
     "lucide-react": "^0.473.0",
+    "mermaid": "^13.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.1.0",
@@ -63,13 +64,15 @@
     "tailwindcss": "^4.3.3",
     "typescript": "~5.7.2",
     "typescript-eslint": "^8.72.1",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vitest": "^4.1.12"
   },
   "overrides": {
     "@tailwindcss/typography": {
-      "postcss-selector-parser": "^7.1.6"
+      "postcss-selector-parser": "^7.1.8"
     },
-    "minimatch": "^11.0.4"
+    "cross-spawn": "^7.1.1",
+    "minimatch": "^11.0.25",
+    "postcss-selector-parser": "^7.1.8"
   }
 }

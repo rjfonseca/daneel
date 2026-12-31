@@ -765,5 +765,23 @@ func UpdateMetricsDashboard(vaultRoot string, report *FullDreamReport, totalNote
 	}
 	sb.WriteString("\n")
 
-	return safefile.WriteFile(vaultRoot, dashPath, []byte(sb.String()), 0600)
+	newContent := sb.String()
+	if existing, err := os.ReadFile(dashPath); err == nil { //nolint:gosec // intentional
+		if normalizeDashboardVolatileLines(string(existing)) == normalizeDashboardVolatileLines(newContent) {
+			return nil
+		}
+	}
+
+	return safefile.WriteFile(vaultRoot, dashPath, []byte(newContent), 0600)
+}
+
+var (
+	reDashLastUpdate = regexp.MustCompile(`(?m)^\*Last autonomous update:\*.*$`)
+	reDashCycleTime  = regexp.MustCompile(`(?m)^- \*\*Total Cycle Time:\*\*.*$`)
+)
+
+func normalizeDashboardVolatileLines(content string) string {
+	out := reDashLastUpdate.ReplaceAllString(content, "*Last autonomous update:* <TS>")
+	out = reDashCycleTime.ReplaceAllString(out, "- **Total Cycle Time:** <MS>")
+	return out
 }

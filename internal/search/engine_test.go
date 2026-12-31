@@ -157,6 +157,172 @@ func TestIndexVault_MissingVaultRoot_SafetyGuard(t *testing.T) {
 	}
 }
 
+func TestMigrateLegacySources_PurgesEvenWhenFlagAlreadySet(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	dbPath := filepath.Join(tempDir, "vault_index.db")
+	engine, err := Open(dbPath, tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if err := engine.setMetadata(ctx, engine.db, metaKeySourcesMigrated, "1"); err != nil {
+		t.Fatalf("setMetadata failed: %v", err)
+	}
+
+	var rowID int64
+	err = engine.db.QueryRowContext(ctx, `
+		INSERT INTO notes_meta(rel_path, title, category, scope, note_type, description, tags, headings, aliases, mtime)
+		VALUES ('sources/legacy/doc.md', 'Legacy Doc', 'legacy', 'sources', 'source', 'desc', '', '', '', 1.0)
+		RETURNING rowid
+	`).Scan(&rowID)
+	if err != nil {
+		t.Fatalf("insert notes_meta failed: %v", err)
+	}
+	if _, err := engine.db.ExecContext(ctx, `
+		INSERT INTO notes_fts(rowid, rel_path, title, category, scope, note_type, description, tags, headings, content)
+		VALUES (?, 'sources/legacy/doc.md', 'Legacy Doc', 'legacy', 'sources', 'source', 'desc', '', '', 'legacy body')
+	`, rowID); err != nil {
+		t.Fatalf("insert notes_fts failed: %v", err)
+	}
+	if _, err := engine.db.ExecContext(ctx, `
+		INSERT INTO chunks(rel_path, chunk_idx, scope, heading, content, content_hash, mtime)
+		VALUES ('sources/legacy/doc.md', 0, 'sources', '', 'legacy body', 'hash1', 1.0)
+	`); err != nil {
+		t.Fatalf("insert chunks failed: %v", err)
+	}
+	if _, err := engine.db.ExecContext(ctx, `
+		INSERT INTO note_links(source_rel_path, target_rel_path, link_text)
+		VALUES ('sources/legacy/doc.md', 'notes/target.md', 'target')
+	`); err != nil {
+		t.Fatalf("insert note_links failed: %v", err)
+	}
+
+	if err := engine.migrateSourcesFromMainDB(ctx); err != nil {
+		t.Fatalf("migrateSourcesFromMainDB failed: %v", err)
+	}
+
+	for _, check := range []struct {
+		name  string
+		query string
+	}{
+		{"notes_meta", "SELECT COUNT(*) FROM notes_meta WHERE scope = 'sources'"},
+		{"notes_fts", "SELECT COUNT(*) FROM notes_fts WHERE scope = 'sources'"},
+		{"chunks", "SELECT COUNT(*) FROM chunks WHERE scope = 'sources'"},
+		{"note_links", "SELECT COUNT(*) FROM note_links WHERE source_rel_path = 'sources/legacy/doc.md'"},
+	} {
+		var cnt int
+		if err := engine.db.QueryRowContext(ctx, check.query).Scan(&cnt); err != nil {
+			t.Fatalf("check %s failed: %v", check.name, err)
+		}
+		if cnt != 0 {
+			t.Errorf("expected 0 residual rows in %s, got %d", check.name, cnt)
+		}
+	}
+}
+
+func TestEngine_CompactReclaimsFreelistAndCheckpointsWAL(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	sourcesDir := filepath.Join(tempDir, "sources")
+	_ = os.MkdirAll(notesDir, 0750)
+	_ = os.MkdirAll(sourcesDir, 0750)
+
+	bigBody := strings.Repeat("architecture performance sqlite compaction ", 120)
+	for i := 0; i < 40; i++ {
+		_ = os.WriteFile(filepath.Join(notesDir, fmt.Sprintf("n%d.md", i)), []byte("# Note\n"+bigBody), 0600)
+		_ = os.WriteFile(filepath.Join(sourcesDir, fmt.Sprintf("s%d.md", i)), []byte("# Source\n"+bigBody), 0600)
+	}
+
+	dbPath := filepath.Join(tempDir, "vault_index.db")
+	engine, err := Open(dbPath, tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes", "sources"}, true); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	// Delete most files and reindex to create dead freelist pages.
+	for i := 0; i < 38; i++ {
+		_ = os.Remove(filepath.Join(notesDir, fmt.Sprintf("n%d.md", i)))
+		_ = os.Remove(filepath.Join(sourcesDir, fmt.Sprintf("s%d.md", i)))
+	}
+	if _, _, err := engine.IndexVault(ctx, []string{"notes", "sources"}, false); err != nil {
+		t.Fatalf("second IndexVault failed: %v", err)
+	}
+
+	rep, err := engine.Compact(ctx, 0.0)
+	if err != nil {
+		t.Fatalf("Compact failed: %v", err)
+	}
+	if !rep.MainVacuumed || !rep.SourcesVacuumed {
+		t.Errorf("expected both DBs to be vacuumed, got %+v", rep)
+	}
+	if rep.FreedBytes <= 0 {
+		t.Errorf("expected positive FreedBytes, got %d (%+v)", rep.FreedBytes, rep)
+	}
+
+	var mainFree, sourcesFree int
+	if err := engine.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&mainFree); err != nil {
+		t.Fatalf("main freelist_count failed: %v", err)
+	}
+	sdb, err := engine.ensureSourcesDB()
+	if err != nil {
+		t.Fatalf("ensureSourcesDB failed: %v", err)
+	}
+	if err := sdb.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&sourcesFree); err != nil {
+		t.Fatalf("sources freelist_count failed: %v", err)
+	}
+	if mainFree != 0 || sourcesFree != 0 {
+		t.Errorf("expected 0 freelist pages after compact, got main=%d sources=%d", mainFree, sourcesFree)
+	}
+}
+
+func TestEngine_CompactThresholdSkipsVacuumOnCleanDB(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	_ = os.MkdirAll(notesDir, 0750)
+	_ = os.WriteFile(filepath.Join(notesDir, "clean.md"), []byte("# Clean\nsimple note\n"), 0600)
+
+	dbPath := filepath.Join(tempDir, "vault_index.db")
+	engine, err := Open(dbPath, tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, true); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	// Clean DB has 0 freelist pages; ratio 0.15 should skip VACUUM but succeed.
+	rep, err := engine.Compact(ctx, 0.15)
+	if err != nil {
+		t.Fatalf("Compact(0.15) failed: %v", err)
+	}
+	if rep.MainVacuumed {
+		t.Errorf("expected MainVacuumed=false on clean DB with ratio 0.15, got %+v", rep)
+	}
+
+	// Explicit ratio 0.0 always runs FTS5 optimize + VACUUM.
+	repForce, err := engine.Compact(ctx, 0.0)
+	if err != nil {
+		t.Fatalf("Compact(0.0) failed: %v", err)
+	}
+	if !repForce.MainVacuumed {
+		t.Errorf("expected MainVacuumed=true when minFreelistRatio == 0.0, got %+v", repForce)
+	}
+}
+
 func BenchmarkSearch(b *testing.B) {
 	tempDir := b.TempDir()
 	ctx := context.Background()
@@ -630,6 +796,82 @@ func TestFTS5DeletesUseRowIDAndSkipNewFiles(t *testing.T) {
 	// Run FTS5 integrity check on chunks_fts
 	if _, err := engine.DB().Exec(`INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')`); err != nil {
 		t.Fatalf("chunks_fts integrity check failed after embedding update: %v", err)
+	}
+}
+
+func TestIndexNoteBumpsWriteSeqWithoutMutatingLastSyncAt(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	if err := os.MkdirAll(notesDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notesDir, "a.md"), []byte("# Alpha\nFirst note.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	engine, err := Open(filepath.Join(tempDir, "vault_index.db"), tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	var syncBefore, seqBefore string
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncBefore); err != nil {
+		t.Fatalf("expected last_sync_at after IndexVault: %v", err)
+	}
+	if syncBefore == "" {
+		t.Fatal("expected non-empty last_sync_at after IndexVault")
+	}
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&seqBefore); err != nil {
+		t.Fatalf("expected write_seq after IndexVault: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(notesDir, "b.md"), []byte("# Beta\nSecond note.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.IndexNote(ctx, "notes/b.md"); err != nil {
+		t.Fatalf("first IndexNote failed: %v", err)
+	}
+
+	var syncAfter1, seqAfter1 string
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncAfter1); err != nil {
+		t.Fatalf("query last_sync_at failed: %v", err)
+	}
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&seqAfter1); err != nil {
+		t.Fatalf("query write_seq failed: %v", err)
+	}
+	if syncAfter1 != syncBefore {
+		t.Fatalf("expected last_sync_at unchanged after IndexNote: %q -> %q", syncBefore, syncAfter1)
+	}
+	if seqAfter1 == seqBefore {
+		t.Fatalf("expected write_seq to increment after IndexNote, stayed %q", seqAfter1)
+	}
+
+	if err := os.WriteFile(filepath.Join(notesDir, "b.md"), []byte("# Beta\nUpdated body.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.IndexNote(ctx, "notes/b.md"); err != nil {
+		t.Fatalf("second IndexNote failed: %v", err)
+	}
+
+	var syncAfter2, seqAfter2 string
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncAfter2); err != nil {
+		t.Fatalf("query last_sync_at failed: %v", err)
+	}
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&seqAfter2); err != nil {
+		t.Fatalf("query write_seq failed: %v", err)
+	}
+	if syncAfter2 != syncBefore {
+		t.Fatalf("expected last_sync_at unchanged after second IndexNote: %q -> %q", syncBefore, syncAfter2)
+	}
+	if seqAfter2 == seqAfter1 {
+		t.Fatalf("expected write_seq to increment monotonically after second IndexNote, stayed %q", seqAfter2)
 	}
 }
 

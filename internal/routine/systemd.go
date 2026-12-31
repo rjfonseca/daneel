@@ -19,6 +19,9 @@ After=network.target
 
 [Service]
 Type=oneshot
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 ExecStart={{.Executable}} routine exec {{.Name}} --trigger=systemd
 StandardOutput=journal
 StandardError=journal
@@ -30,6 +33,7 @@ Description=Timer for Daneel Routine: {{.Description}}
 [Timer]
 OnCalendar={{.OnCalendar}}
 Persistent=true
+RandomizedDelaySec=15s
 
 [Install]
 WantedBy=timers.target
@@ -127,6 +131,9 @@ func (s *SystemdAdapter) Install(ctx context.Context, r Routine) error {
 	}
 
 	onCalendar := ParseScheduleToOnCalendar(r.Schedule)
+	if err := ValidateOnCalendar(onCalendar); err != nil {
+		return fmt.Errorf("invalid OnCalendar %q for schedule %q: %w", onCalendar, r.Schedule, err)
+	}
 
 	// Render Service Unit
 	svcTmpl, err := template.New("service").Parse(serviceUnitTemplate)
@@ -177,7 +184,9 @@ func (s *SystemdAdapter) Install(ctx context.Context, r Routine) error {
 
 	// Enable if requested
 	if r.Enabled {
-		_ = s.runner.Run(ctx, "systemctl", "--user", "enable", "--now", s.timerUnitName(r.Name))
+		if err := s.runner.Run(ctx, "systemctl", "--user", "enable", "--now", s.timerUnitName(r.Name)); err != nil {
+			return fmt.Errorf("failed to enable timer %s: %w", s.timerUnitName(r.Name), err)
+		}
 	}
 
 	return nil

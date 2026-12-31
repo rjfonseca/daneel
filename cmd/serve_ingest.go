@@ -76,6 +76,7 @@ func (s *GraphServer) IngestPath(
 		warning = strings.Join(report.Errors, "; ")
 	}
 
+	s.invalidateGalaxyCache()
 	return connect.NewResponse(&graphv1.IngestPathResponse{
 		Items:          items,
 		TotalProcessed: int32(report.TotalProcessed), //nolint:gosec // bounded count of processed items

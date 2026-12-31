@@ -1,5 +1,5 @@
 import type { GalaxyNode } from '../types/galaxy';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   X, 
   Sparkles,
@@ -10,10 +10,12 @@ import {
   Loader2
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CyberButton } from "@/components/hud/CyberButton";
 import { CyberTerminal } from "@/components/hud/CyberTerminal";
 import { SkillParameterDeck } from "@/components/hud/SkillParameterDeck";
+import { MermaidDiagram, extractMermaidCode } from "@/components/MermaidDiagram";
 import { resolveStationRoutine } from "@/lib/stationResolver";
 import { useRoutineExecution, type UseRoutineExecutionResult } from "@/hooks/useRoutineExecution";
 import { cn } from "@/lib/utils";
@@ -96,6 +98,39 @@ export const ArmsInspectorCard: React.FC<ArmsInspectorCardProps> = ({
       glow: 'shadow-[0_0_25px_rgba(16,185,129,0.3)]',
     };
   }, [station?.ring]);
+
+  const markdownComponents = useMemo(() => ({
+    pre: ({ children, ...props }: React.ComponentProps<'pre'>) => {
+      const mermaidCode = extractMermaidCode(children);
+      if (mermaidCode !== null) {
+        return <MermaidDiagram chart={mermaidCode} />;
+      }
+      return <pre {...props}>{children}</pre>;
+    },
+    a: ({ href, children, ...props }: React.ComponentProps<'a'>) => {
+      const isExternal = href?.startsWith('http://') || href?.startsWith('https://') || href?.startsWith('mailto:');
+      if (!isExternal && href && onNavigateInternalLink) {
+        return (
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigateInternalLink(href);
+            }}
+            className="text-indigo-400 hover:text-indigo-300 underline font-semibold"
+            {...props}
+          >
+            {children}
+          </a>
+        );
+      }
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="text-cyan-400 underline" {...props}>
+          {children}
+        </a>
+      );
+    },
+  }), [onNavigateInternalLink]);
 
   if (!station) return null;
 
@@ -396,31 +431,8 @@ export const ArmsInspectorCard: React.FC<ArmsInspectorCardProps> = ({
             {contentMarkdown ? (
               <div className="prose prose-invert prose-indigo text-xs sm:text-sm text-gray-200 leading-relaxed max-w-none select-text selection:bg-indigo-500/40 selection:text-white">
                 <ReactMarkdown
-                  components={{
-                    a: ({ href, children, ...props }) => {
-                      const isExternal = href?.startsWith('http://') || href?.startsWith('https://') || href?.startsWith('mailto:');
-                      if (!isExternal && href && onNavigateInternalLink) {
-                        return (
-                          <a
-                            href="#"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              onNavigateInternalLink(href);
-                            }}
-                            className="text-indigo-400 hover:text-indigo-300 underline font-semibold"
-                            {...props}
-                          >
-                            {children}
-                          </a>
-                        );
-                      }
-                      return (
-                        <a href={href} target="_blank" rel="noopener noreferrer" className="text-cyan-400 underline" {...props}>
-                          {children}
-                        </a>
-                      );
-                    }
-                  }}
+                  remarkPlugins={[remarkGfm]}
+                  components={markdownComponents}
                 >
                   {contentMarkdown}
                 </ReactMarkdown>

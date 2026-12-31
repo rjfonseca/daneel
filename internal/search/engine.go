@@ -61,11 +61,28 @@ type HealthReport struct {
 
 const (
 	metaKeyLastSync         = "last_sync_at"
+	metaKeyWriteSeq         = "write_seq"
 	metaKeySourcesMigrated  = "sources_migrated"
 	metaKeyFTSSchemaVersion = "fts_schema_version"
 	currentFTSSchemaVersion = "2"
 	sourcesDBFileName       = "sources_index.db"
 )
+
+func bumpWriteSeqTx(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO index_metadata(key, value) VALUES (?, '1')
+		ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE(NULLIF(value, ''), '0') AS INTEGER) + 1;
+	`, metaKeyWriteSeq)
+	return err
+}
+
+func bumpWriteSeqDB(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO index_metadata(key, value) VALUES (?, '1')
+		ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE(NULLIF(value, ''), '0') AS INTEGER) + 1;
+	`, metaKeyWriteSeq)
+	return err
+}
 
 // Engine encapsulates the SQLite FTS5 search engine.
 type Engine struct {
@@ -199,7 +216,7 @@ func (e *Engine) ensureSourcesDB() (*sql.DB, error) {
 	return e.sourcesDB, nil
 }
 
-// Close closes the underlying database connections.
+// Close closes the underlying database connections after a best-effort passive WAL checkpoint.
 func (e *Engine) Close() error {
 	e.sourcesMu.Lock()
 	sdb := e.sourcesDB
@@ -208,11 +225,17 @@ func (e *Engine) Close() error {
 
 	var errs []error
 	if sdb != nil {
+		if !isMemoryDBPath(e.sourcesDBPath) {
+			_, _ = sdb.Exec("PRAGMA wal_checkpoint(PASSIVE)")
+		}
 		if err := sdb.Close(); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if e.db != nil {
+		if !isMemoryDBPath(e.dbPath) {
+			_, _ = e.db.Exec("PRAGMA wal_checkpoint(PASSIVE)")
+		}
 		if err := e.db.Close(); err != nil {
 			errs = append(errs, err)
 		}
@@ -595,7 +618,13 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 		return err
 	}
 	if found && val == "1" {
-		return nil
+		var hasLegacy int
+		if err := e.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM notes_meta WHERE scope = 'sources')").Scan(&hasLegacy); err != nil {
+			return err
+		}
+		if hasLegacy == 0 {
+			return nil
+		}
 	}
 
 	var count int
@@ -623,17 +652,135 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM notes_meta WHERE scope = 'sources'"); err != nil {
 			return err
 		}
+		if err := bumpWriteSeqTx(ctx, tx); err != nil {
+			return err
+		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
 
+		optimizeFTSTables(ctx, e.db)
 		if _, err := e.db.ExecContext(ctx, "VACUUM"); err != nil {
 			return err
+		}
+		if !isMemoryDBPath(e.dbPath) {
+			_, _ = e.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
 		}
 		slog.Debug("migrated legacy sources rows out of primary index", "removed_rows", count)
 	}
 
 	return e.setMetadata(ctx, e.db, metaKeySourcesMigrated, "1")
+}
+
+// CompactionReport summarizes space reclaimed by SQLite VACUUM and WAL truncation.
+type CompactionReport struct {
+	MainBytesBefore    int64
+	MainBytesAfter     int64
+	MainVacuumed       bool
+	MainLegacyRemoved  int
+	SourcesBytesBefore int64
+	SourcesBytesAfter  int64
+	SourcesVacuumed    bool
+	FreedBytes         int64
+}
+
+func dbTotalDiskBytes(dbPath string) int64 {
+	if dbPath == "" || isMemoryDBPath(dbPath) {
+		return 0
+	}
+	var total int64
+	for _, p := range []string{dbPath, dbPath + "-wal"} {
+		if fi, err := os.Stat(p); err == nil {
+			total += fi.Size()
+		}
+	}
+	return total
+}
+
+func optimizeFTSTables(ctx context.Context, targetDB *sql.DB) {
+	if targetDB == nil {
+		return
+	}
+	_, _ = targetDB.ExecContext(ctx, "INSERT INTO notes_fts(notes_fts) VALUES ('optimize')")
+	_, _ = targetDB.ExecContext(ctx, "INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
+}
+
+func compactSingleDB(ctx context.Context, targetDB *sql.DB, dbPath string, minFreelistRatio float64) (before, after int64, vacuumed bool, err error) {
+	if targetDB == nil {
+		return 0, 0, false, nil
+	}
+	before = dbTotalDiskBytes(dbPath)
+
+	var pageCount, freelistCount int64
+	if err := targetDB.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pageCount); err != nil {
+		return before, before, false, err
+	}
+	if err := targetDB.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&freelistCount); err != nil {
+		return before, before, false, err
+	}
+
+	shouldVacuum := (pageCount > 0 && minFreelistRatio == 0) ||
+		(pageCount > 0 && freelistCount > 0 && float64(freelistCount)/float64(pageCount) >= minFreelistRatio)
+	if shouldVacuum {
+		optimizeFTSTables(ctx, targetDB)
+		if _, err := targetDB.ExecContext(ctx, "VACUUM"); err != nil {
+			return before, before, false, fmt.Errorf("vacuum %s: %w", dbPath, err)
+		}
+		vacuumed = true
+	}
+
+	if !isMemoryDBPath(dbPath) {
+		_, _ = targetDB.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	}
+
+	after = dbTotalDiskBytes(dbPath)
+	return before, after, vacuumed, nil
+}
+
+// Compact purges residual legacy sources rows from the primary DB, runs VACUUM when
+// dead freelist pages meet or exceed minFreelistRatio, and truncates WAL files.
+func (e *Engine) Compact(ctx context.Context, minFreelistRatio float64) (CompactionReport, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	var rep CompactionReport
+	mainBefore := dbTotalDiskBytes(e.dbPath)
+
+	var legacyCount int
+	_ = e.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notes_meta WHERE scope = 'sources'").Scan(&legacyCount)
+	if err := e.migrateSourcesFromMainDB(ctx); err != nil {
+		return rep, fmt.Errorf("migrate legacy sources: %w", err)
+	}
+	rep.MainLegacyRemoved = legacyCount
+
+	_, mainAfter, mainVac, err := compactSingleDB(ctx, e.db, e.dbPath, minFreelistRatio)
+	if err != nil {
+		return rep, err
+	}
+	rep.MainBytesBefore = mainBefore
+	rep.MainBytesAfter = mainAfter
+	rep.MainVacuumed = mainVac || legacyCount > 0
+
+	if e.sourcesDB != nil || e.sourcesDBExistsOnDisk() {
+		sdb, err := e.ensureSourcesDB()
+		if err != nil {
+			return rep, err
+		}
+		srcBefore, srcAfter, srcVac, err := compactSingleDB(ctx, sdb, e.sourcesDBPath, minFreelistRatio)
+		if err != nil {
+			return rep, err
+		}
+		rep.SourcesBytesBefore = srcBefore
+		rep.SourcesBytesAfter = srcAfter
+		rep.SourcesVacuumed = srcVac
+	}
+
+	freed := (rep.MainBytesBefore - rep.MainBytesAfter) + (rep.SourcesBytesBefore - rep.SourcesBytesAfter)
+	if freed > 0 {
+		rep.FreedBytes = freed
+	}
+	return rep, nil
 }
 
 func loadExistingNotes(ctx context.Context, targetDB *sql.DB) map[string]existingNoteInfo {
@@ -1038,8 +1185,10 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 	if err := e.setMetadata(ctx, e.db, metaKeyLastSync, nowStr); err != nil {
 		return 0, 0, fmt.Errorf("failed to persist last_sync_at: %w", err)
 	}
+	_ = bumpWriteSeqDB(ctx, e.db)
 	if sourcesDB != nil {
 		_ = e.setMetadata(ctx, sourcesDB, metaKeyLastSync, nowStr)
+		_ = bumpWriteSeqDB(ctx, sourcesDB)
 	}
 
 	slog.Debug("vault indexing completed", "indexed", indexed, "updated", updated)
@@ -1174,6 +1323,10 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 
 	// 4. Refresh Chunks (preserving embeddings for unchanged content_hash)
 	if err := syncNoteChunksTx(ctx, tx, note, mtimeUnix, exists); err != nil {
+		return err
+	}
+
+	if err := bumpWriteSeqTx(ctx, tx); err != nil {
 		return err
 	}
 
