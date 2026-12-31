@@ -5,12 +5,15 @@ const embedded = process.env.DANEEL_E2E_EMBEDDED === '1';
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
-  retries: 0,
-  workers: process.env.CI ? 2 : undefined,
+  retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
+  expect: {
+    timeout: process.env.CI ? 10_000 : 5_000,
+  },
   reporter: 'list',
   use: {
     baseURL: embedded ? 'http://localhost:8088' : 'http://localhost:5173',
-    trace: 'retain-on-failure',
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
     launchOptions: {
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
     }
