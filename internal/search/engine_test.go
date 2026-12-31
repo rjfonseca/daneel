@@ -285,6 +285,44 @@ func TestEngine_CompactReclaimsFreelistAndCheckpointsWAL(t *testing.T) {
 	}
 }
 
+func TestEngine_CompactThresholdSkipsVacuumOnCleanDB(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	_ = os.MkdirAll(notesDir, 0750)
+	_ = os.WriteFile(filepath.Join(notesDir, "clean.md"), []byte("# Clean\nsimple note\n"), 0600)
+
+	dbPath := filepath.Join(tempDir, "vault_index.db")
+	engine, err := Open(dbPath, tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, true); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	// Clean DB has 0 freelist pages; ratio 0.15 should skip VACUUM but succeed.
+	rep, err := engine.Compact(ctx, 0.15)
+	if err != nil {
+		t.Fatalf("Compact(0.15) failed: %v", err)
+	}
+	if rep.MainVacuumed {
+		t.Errorf("expected MainVacuumed=false on clean DB with ratio 0.15, got %+v", rep)
+	}
+
+	// Explicit ratio 0.0 always runs FTS5 optimize + VACUUM.
+	repForce, err := engine.Compact(ctx, 0.0)
+	if err != nil {
+		t.Fatalf("Compact(0.0) failed: %v", err)
+	}
+	if !repForce.MainVacuumed {
+		t.Errorf("expected MainVacuumed=true when minFreelistRatio == 0.0, got %+v", repForce)
+	}
+}
+
 func BenchmarkSearch(b *testing.B) {
 	tempDir := b.TempDir()
 	ctx := context.Background()

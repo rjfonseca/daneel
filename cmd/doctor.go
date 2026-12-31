@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/lore"
 	"github.com/rjfonseca/daneel/internal/routine"
 	"github.com/rjfonseca/daneel/internal/search"
@@ -31,6 +33,74 @@ type LintReport struct {
 	TotalConnections  int         `json:"total_connections"`
 	IssuesCount       int         `json:"issues_count"`
 	Issues            []LintIssue `json:"issues"`
+}
+
+type perfBudgets struct {
+	MaxMainDBBytes       int64
+	MaxWALBytes          int64
+	MaxEvolutionLogBytes int64
+}
+
+var defaultPerfBudgets = perfBudgets{
+	MaxMainDBBytes:       100 * 1024 * 1024,
+	MaxWALBytes:          32 * 1024 * 1024,
+	MaxEvolutionLogBytes: 512 * 1024,
+}
+
+func checkPerformanceBudgets(vaultPath, dbPath string, budgets perfBudgets) []LintIssue {
+	var issues []LintIssue
+	if dbPath != "" {
+		if fi, err := os.Stat(dbPath); err == nil && fi.Size() > budgets.MaxMainDBBytes {
+			issues = append(issues, LintIssue{
+				FilePath: dbPath,
+				Severity: "warning",
+				Message: fmt.Sprintf(
+					"Performance budget exceeded: %s is %.1fMB (budget: %.1fMB) — run 'daneel doctor --compact --force'",
+					filepath.Base(dbPath),
+					float64(fi.Size())/(1024*1024),
+					float64(budgets.MaxMainDBBytes)/(1024*1024),
+				),
+			})
+		}
+	}
+
+	cacheDir := filepath.Join(vaultPath, ".daneel", "cache")
+	if entries, err := os.ReadDir(cacheDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db-wal") {
+				continue
+			}
+			if fi, err := entry.Info(); err == nil && fi.Size() > budgets.MaxWALBytes {
+				issues = append(issues, LintIssue{
+					FilePath: filepath.Join(cacheDir, entry.Name()),
+					Severity: "warning",
+					Message: fmt.Sprintf(
+						"Performance budget exceeded: %s is %.1fMB (budget: %.1fMB) — check long-lived readers or run 'daneel doctor --compact'",
+						entry.Name(),
+						float64(fi.Size())/(1024*1024),
+						float64(budgets.MaxWALBytes)/(1024*1024),
+					),
+				})
+			}
+		}
+	}
+
+	evoRel := config.EvolutionLogPath(vaultPath)
+	evoAbs := filepath.Join(vaultPath, filepath.FromSlash(evoRel))
+	if fi, err := os.Stat(evoAbs); err == nil && fi.Size() > budgets.MaxEvolutionLogBytes {
+		issues = append(issues, LintIssue{
+			FilePath: evoRel,
+			Severity: "warning",
+			Message: fmt.Sprintf(
+				"Performance budget exceeded: %s is %.1fKB (budget: %.1fKB) — rotate monthly archive",
+				evoRel,
+				float64(fi.Size())/1024,
+				float64(budgets.MaxEvolutionLogBytes)/1024,
+			),
+		})
+	}
+
+	return issues
 }
 
 var (
@@ -96,16 +166,17 @@ var doctorCmd = &cobra.Command{
 			}
 		}
 
-		report.TotalConnections = totalLinks
-		report.IssuesCount = len(report.Issues)
-
 		var compactReport *search.CompactionReport
 		if doctorCompact {
+			minRatio := 0.15
+			if doctorForce {
+				minRatio = 0.0
+			}
 			sEngine, sErr := search.Open(cfg.DBPath, cfg.VaultPath)
 			if sErr != nil {
 				return fmt.Errorf("failed to open search engine for compaction: %w", sErr)
 			}
-			rep, cErr := sEngine.Compact(cmd.Context(), 0.0)
+			rep, cErr := sEngine.Compact(cmd.Context(), minRatio)
 			_ = sEngine.Close()
 			if cErr != nil {
 				return fmt.Errorf("sqlite compaction failed: %w", cErr)
@@ -116,7 +187,14 @@ var doctorCmd = &cobra.Command{
 				_ = rStore.Checkpoint(cmd.Context())
 				_ = rStore.Close()
 			}
+
+			// Best-effort non-destructive packing of loose git objects.
+			_ = exec.CommandContext(cmd.Context(), "git", "-C", cfg.VaultPath, "gc", "--auto").Run() //nolint:gosec
 		}
+
+		report.Issues = append(report.Issues, checkPerformanceBudgets(cfg.VaultPath, cfg.DBPath, defaultPerfBudgets)...)
+		report.TotalConnections = totalLinks
+		report.IssuesCount = len(report.Issues)
 
 		if toonOut {
 			headers := []string{"file", "severity", "message"}

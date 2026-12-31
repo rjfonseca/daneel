@@ -639,6 +639,7 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 			return err
 		}
 
+		optimizeFTSTables(ctx, e.db)
 		if _, err := e.db.ExecContext(ctx, "VACUUM"); err != nil {
 			return err
 		}
@@ -676,6 +677,14 @@ func dbTotalDiskBytes(dbPath string) int64 {
 	return total
 }
 
+func optimizeFTSTables(ctx context.Context, targetDB *sql.DB) {
+	if targetDB == nil {
+		return
+	}
+	_, _ = targetDB.ExecContext(ctx, "INSERT INTO notes_fts(notes_fts) VALUES ('optimize')")
+	_, _ = targetDB.ExecContext(ctx, "INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
+}
+
 func compactSingleDB(ctx context.Context, targetDB *sql.DB, dbPath string, minFreelistRatio float64) (before, after int64, vacuumed bool, err error) {
 	if targetDB == nil {
 		return 0, 0, false, nil
@@ -690,7 +699,10 @@ func compactSingleDB(ctx context.Context, targetDB *sql.DB, dbPath string, minFr
 		return before, before, false, err
 	}
 
-	if pageCount > 0 && freelistCount > 0 && float64(freelistCount)/float64(pageCount) >= minFreelistRatio {
+	shouldVacuum := (pageCount > 0 && minFreelistRatio == 0) ||
+		(pageCount > 0 && freelistCount > 0 && float64(freelistCount)/float64(pageCount) >= minFreelistRatio)
+	if shouldVacuum {
+		optimizeFTSTables(ctx, targetDB)
 		if _, err := targetDB.ExecContext(ctx, "VACUUM"); err != nil {
 			return before, before, false, fmt.Errorf("vacuum %s: %w", dbPath, err)
 		}
