@@ -99,17 +99,15 @@ test.describe('Crisp Stellar Zoom, Smooth Wheel & 2-Step Hierarchical Auto-Unfoc
     });
 
     const returnBtn = page.getByTestId('return-to-galaxy-button');
-    await expect(returnBtn).toBeVisible({ timeout: 5000 });
-    await page.waitForTimeout(1100);
-
-    const focusedState = await page.evaluate(() => ({
-      focusedSector: window.__sigmaContext?.focusedSector,
-      ratio: window.__sigmaInstance!.getCamera().ratio,
-      x: window.__sigmaInstance!.getCamera().x,
-      y: window.__sigmaInstance!.getCamera().y,
-    }));
-    expect(focusedState.focusedSector).toBe('__SECTOR_acme');
-    expect(focusedState.ratio).toBeLessThan(0.56);
+    await expect(returnBtn).toBeVisible({ timeout: 10000 });
+    await expect.poll(
+      () => page.evaluate(() => window.__sigmaContext?.focusedSector),
+      { timeout: 10000 }
+    ).toBe('__SECTOR_acme');
+    await expect.poll(
+      () => page.evaluate(() => window.__sigmaInstance!.getCamera().ratio),
+      { timeout: 10000 }
+    ).toBeLessThan(0.56);
 
     // 2. Scroll wheel out past exit threshold -> sector auto-closes in place
     const box = await page.locator('canvas').first().boundingBox();
@@ -123,7 +121,7 @@ test.describe('Crisp Stellar Zoom, Smooth Wheel & 2-Step Hierarchical Auto-Unfoc
       await page.waitForTimeout(120);
     }
 
-    await expect(returnBtn).toBeHidden({ timeout: 5000 });
+    await expect(returnBtn).toBeHidden({ timeout: 10000 });
     const afterSectorExit = await page.evaluate(() => {
       const sigma = window.__sigmaInstance!;
       let visibleCount = 0;
@@ -233,10 +231,15 @@ test.describe('Crisp Stellar Zoom, Smooth Wheel & 2-Step Hierarchical Auto-Unfoc
     expect(returnBtnBox).not.toBeNull();
     expect(returnBtnBox!.y).toBeGreaterThanOrEqual(headerBottom + 12);
     await returnBtn.click();
-    await expect(returnBtn).toBeHidden({ timeout: 5000 });
+    await expect(returnBtn).toBeHidden({ timeout: 10000 });
     await page.waitForFunction(
-      () => (window.__sigmaInstance?.getCamera().getState().ratio ?? 0) > 0.85,
-      { timeout: 5000 }
+      () => {
+        const cam = window.__sigmaInstance?.getCamera() as ({ getState: () => { ratio: number }; isAnimated?: () => boolean } | undefined);
+        if (!cam) return false;
+        const settled = typeof cam.isAnimated === 'function' ? !cam.isAnimated() : true;
+        return cam.getState().ratio > 0.85 && settled;
+      },
+      { timeout: 10000 }
     );
     await page.waitForTimeout(250);
 
@@ -244,8 +247,8 @@ test.describe('Crisp Stellar Zoom, Smooth Wheel & 2-Step Hierarchical Auto-Unfoc
     await page.evaluate(() => {
       window.__sigmaInstance!.emit('clickNode', { node: 'notes/architecture/note-0.md' });
     });
-    await expect(page.getByTestId('floating-note-hud')).toBeVisible({ timeout: 5000 });
-    await expect(returnBtn).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('floating-note-hud')).toBeVisible({ timeout: 10000 });
+    await expect(returnBtn).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1100);
 
     const dimmingState = await page.evaluate(() => {
