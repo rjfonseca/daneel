@@ -210,15 +210,26 @@ func queryNoteMeta(ctx context.Context, dbs []*sql.DB, relPath string) (string, 
 	return "", "", "", 0, lastErr
 }
 
+func (s *GraphServer) invalidateGalaxyCache() {
+	s.galaxyCacheMu.Lock()
+	s.galaxyCacheKey = ""
+	s.galaxyCacheResp = nil
+	s.galaxyCacheMu.Unlock()
+}
+
 func computeGalaxyCacheKey(ctx context.Context, dbs []*sql.DB, vaultDir string) string {
 	var b strings.Builder
 	for i, db := range dbs {
 		if db == nil {
 			continue
 		}
-		var syncAt string
+		var syncAt, writeSeq string
+		var notesCount, linksCount int64
 		_ = db.QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncAt)
-		fmt.Fprintf(&b, "db%d=%s|", i, syncAt)
+		_ = db.QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&writeSeq)
+		_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notes_meta").Scan(&notesCount)
+		_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM note_links").Scan(&linksCount)
+		fmt.Fprintf(&b, "db%d=%s:%s:%d:%d|", i, syncAt, writeSeq, notesCount, linksCount)
 	}
 	dailyRel := config.DailyDir(vaultDir)
 	dailyDir := filepath.Join(vaultDir, filepath.FromSlash(dailyRel))
@@ -276,6 +287,7 @@ func (s *GraphServer) GetGalaxy(
 	}
 
 	// Auto-discovery and auto-indexing for daily notes on disk
+	autoIndexedDaily := false
 	dailyRel := config.DailyDir(vaultDir)
 	dailyDir := filepath.Join(vaultDir, filepath.FromSlash(dailyRel))
 	if entries, err := os.ReadDir(dailyDir); err == nil {
@@ -290,6 +302,7 @@ func (s *GraphServer) GetGalaxy(
 
 			if s.engine != nil {
 				_ = s.engine.IndexNote(ctx, relPath)
+				autoIndexedDaily = true
 			}
 
 			title, category, noteType, mtime, rowErr := queryNoteMeta(ctx, dbs, relPath)
@@ -370,11 +383,12 @@ func (s *GraphServer) GetGalaxy(
 		PinnedAnchors: protoAnchors,
 		WeeklyPattern: weeklyPattern,
 	}
-	finalKey := computeGalaxyCacheKey(ctx, dbs, vaultDir)
-	s.galaxyCacheMu.Lock()
-	s.galaxyCacheKey = finalKey
-	s.galaxyCacheResp = respMsg
-	s.galaxyCacheMu.Unlock()
+	if !autoIndexedDaily && computeGalaxyCacheKey(ctx, dbs, vaultDir) == cacheKey {
+		s.galaxyCacheMu.Lock()
+		s.galaxyCacheKey = cacheKey
+		s.galaxyCacheResp = respMsg
+		s.galaxyCacheMu.Unlock()
+	}
 
 	return connect.NewResponse(respMsg), nil
 }

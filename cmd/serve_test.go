@@ -159,6 +159,109 @@ func TestGraphServer_GetGalaxyCacheHitAndInvalidation(t *testing.T) {
 	}
 }
 
+func TestGraphServer_GetGalaxyCacheInvalidatesOnCaptureAndIndexNote(t *testing.T) {
+	tempVault := t.TempDir()
+	notesDir := filepath.Join(tempVault, "notes")
+	if err := os.MkdirAll(notesDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notesDir, "a.md"), []byte("# Note A\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	dbPath := filepath.Join(tempVault, ".daneel", "cache", "vault_index.db")
+	engine, err := search.Open(dbPath, tempVault)
+	if err != nil {
+		t.Fatalf("search.Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	ctx := context.Background()
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	server := &GraphServer{
+		engine:   engine,
+		vaultDir: tempVault,
+	}
+
+	req := connect.NewRequest(&graphv1.GetGalaxyRequest{})
+	res1, err := server.GetGalaxy(ctx, req)
+	if err != nil {
+		t.Fatalf("first GetGalaxy failed: %v", err)
+	}
+	initialTotal := res1.Msg.Stats.TotalNotes
+
+	if _, err := server.GetGalaxy(ctx, req); err != nil {
+		t.Fatalf("second GetGalaxy failed: %v", err)
+	}
+	if server.galaxyCacheHits != 1 {
+		t.Fatalf("expected 1 cache hit on second call, got %d", server.galaxyCacheHits)
+	}
+
+	captured, err := server.CaptureNote(ctx, captureRequest("A captured research idea", "Distinct body content", "https://example.com/ref"))
+	if err != nil {
+		t.Fatalf("CaptureNote failed: %v", err)
+	}
+	if captured.Msg.Warning != "" {
+		t.Fatalf("expected empty CaptureNote warning, got %q", captured.Msg.Warning)
+	}
+
+	resAfterCapture, err := server.GetGalaxy(ctx, req)
+	if err != nil {
+		t.Fatalf("GetGalaxy after CaptureNote failed: %v", err)
+	}
+	if server.galaxyCacheHits != 1 {
+		t.Fatalf("expected cache miss after CaptureNote (still 1 hit), got %d", server.galaxyCacheHits)
+	}
+	if resAfterCapture.Msg.Stats.TotalNotes != initialTotal+1 {
+		t.Fatalf("expected TotalNotes %d after CaptureNote, got %d", initialTotal+1, resAfterCapture.Msg.Stats.TotalNotes)
+	}
+	foundCaptured := false
+	for _, n := range resAfterCapture.Msg.Nodes {
+		if n.Id == captured.Msg.RelPath {
+			foundCaptured = true
+			break
+		}
+	}
+	if !foundCaptured {
+		t.Fatalf("expected captured note %q in GetGalaxy nodes", captured.Msg.RelPath)
+	}
+
+	if _, err := server.GetGalaxy(ctx, req); err != nil {
+		t.Fatalf("GetGalaxy cache repopulation call failed: %v", err)
+	}
+	if server.galaxyCacheHits != 2 {
+		t.Fatalf("expected 2 cache hits after repopulating cache, got %d", server.galaxyCacheHits)
+	}
+
+	if err := os.WriteFile(filepath.Join(notesDir, "single.md"), []byte("# Single Note\nBody\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.IndexNote(ctx, "notes/single.md"); err != nil {
+		t.Fatalf("IndexNote failed: %v", err)
+	}
+
+	resAfterIndex, err := server.GetGalaxy(ctx, req)
+	if err != nil {
+		t.Fatalf("GetGalaxy after IndexNote failed: %v", err)
+	}
+	if server.galaxyCacheHits != 2 {
+		t.Fatalf("expected cache miss after IndexNote (still 2 hits), got %d", server.galaxyCacheHits)
+	}
+	foundSingle := false
+	for _, n := range resAfterIndex.Msg.Nodes {
+		if n.Id == "notes/single.md" {
+			foundSingle = true
+			break
+		}
+	}
+	if !foundSingle {
+		t.Fatalf("expected single-indexed note %q in GetGalaxy nodes", "notes/single.md")
+	}
+}
+
 func TestGraphServer_GetStaffTelemetry(t *testing.T) {
 	tempVault := t.TempDir()
 	dailyDir := filepath.Join(tempVault, "daily")

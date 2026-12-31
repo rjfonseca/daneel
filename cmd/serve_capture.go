@@ -152,6 +152,7 @@ func (s *GraphServer) CaptureNote(ctx context.Context, req *connect.Request[grap
 	} else if err := s.engine.IndexNote(ctx, relPath); err != nil {
 		response.Warning = "Note saved, but search indexing failed: " + err.Error()
 	}
+	s.invalidateGalaxyCache()
 	daemon.GetDefaultHub().PublishUIEvent(&graphv1.UIEvent{
 		Action:    graphv1.UIActionType_ACTION_GALAXY_RELOAD,
 		Timestamp: time.Now().UnixMilli(),

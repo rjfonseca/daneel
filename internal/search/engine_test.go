@@ -799,6 +799,82 @@ func TestFTS5DeletesUseRowIDAndSkipNewFiles(t *testing.T) {
 	}
 }
 
+func TestIndexNoteBumpsWriteSeqWithoutMutatingLastSyncAt(t *testing.T) {
+	tempDir := t.TempDir()
+	ctx := context.Background()
+
+	notesDir := filepath.Join(tempDir, "notes")
+	if err := os.MkdirAll(notesDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notesDir, "a.md"), []byte("# Alpha\nFirst note.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	engine, err := Open(filepath.Join(tempDir, "vault_index.db"), tempDir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(ctx, []string{"notes"}, false); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	var syncBefore, seqBefore string
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncBefore); err != nil {
+		t.Fatalf("expected last_sync_at after IndexVault: %v", err)
+	}
+	if syncBefore == "" {
+		t.Fatal("expected non-empty last_sync_at after IndexVault")
+	}
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&seqBefore); err != nil {
+		t.Fatalf("expected write_seq after IndexVault: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(notesDir, "b.md"), []byte("# Beta\nSecond note.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.IndexNote(ctx, "notes/b.md"); err != nil {
+		t.Fatalf("first IndexNote failed: %v", err)
+	}
+
+	var syncAfter1, seqAfter1 string
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncAfter1); err != nil {
+		t.Fatalf("query last_sync_at failed: %v", err)
+	}
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&seqAfter1); err != nil {
+		t.Fatalf("query write_seq failed: %v", err)
+	}
+	if syncAfter1 != syncBefore {
+		t.Fatalf("expected last_sync_at unchanged after IndexNote: %q -> %q", syncBefore, syncAfter1)
+	}
+	if seqAfter1 == seqBefore {
+		t.Fatalf("expected write_seq to increment after IndexNote, stayed %q", seqAfter1)
+	}
+
+	if err := os.WriteFile(filepath.Join(notesDir, "b.md"), []byte("# Beta\nUpdated body.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.IndexNote(ctx, "notes/b.md"); err != nil {
+		t.Fatalf("second IndexNote failed: %v", err)
+	}
+
+	var syncAfter2, seqAfter2 string
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncAfter2); err != nil {
+		t.Fatalf("query last_sync_at failed: %v", err)
+	}
+	if err := engine.DB().QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'write_seq'").Scan(&seqAfter2); err != nil {
+		t.Fatalf("query write_seq failed: %v", err)
+	}
+	if syncAfter2 != syncBefore {
+		t.Fatalf("expected last_sync_at unchanged after second IndexNote: %q -> %q", syncBefore, syncAfter2)
+	}
+	if seqAfter2 == seqAfter1 {
+		t.Fatalf("expected write_seq to increment monotonically after second IndexNote, stayed %q", seqAfter2)
+	}
+}
+
 func BenchmarkIncrementalIndexOnLargeCorpus(b *testing.B) {
 	tempDir := b.TempDir()
 	ctx := context.Background()

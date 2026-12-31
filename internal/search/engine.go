@@ -61,11 +61,28 @@ type HealthReport struct {
 
 const (
 	metaKeyLastSync         = "last_sync_at"
+	metaKeyWriteSeq         = "write_seq"
 	metaKeySourcesMigrated  = "sources_migrated"
 	metaKeyFTSSchemaVersion = "fts_schema_version"
 	currentFTSSchemaVersion = "2"
 	sourcesDBFileName       = "sources_index.db"
 )
+
+func bumpWriteSeqTx(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO index_metadata(key, value) VALUES (?, '1')
+		ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE(NULLIF(value, ''), '0') AS INTEGER) + 1;
+	`, metaKeyWriteSeq)
+	return err
+}
+
+func bumpWriteSeqDB(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO index_metadata(key, value) VALUES (?, '1')
+		ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE(NULLIF(value, ''), '0') AS INTEGER) + 1;
+	`, metaKeyWriteSeq)
+	return err
+}
 
 // Engine encapsulates the SQLite FTS5 search engine.
 type Engine struct {
@@ -635,6 +652,9 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM notes_meta WHERE scope = 'sources'"); err != nil {
 			return err
 		}
+		if err := bumpWriteSeqTx(ctx, tx); err != nil {
+			return err
+		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
@@ -1165,8 +1185,10 @@ func (e *Engine) IndexVault(ctx context.Context, indexedDirs []string, force boo
 	if err := e.setMetadata(ctx, e.db, metaKeyLastSync, nowStr); err != nil {
 		return 0, 0, fmt.Errorf("failed to persist last_sync_at: %w", err)
 	}
+	_ = bumpWriteSeqDB(ctx, e.db)
 	if sourcesDB != nil {
 		_ = e.setMetadata(ctx, sourcesDB, metaKeyLastSync, nowStr)
+		_ = bumpWriteSeqDB(ctx, sourcesDB)
 	}
 
 	slog.Debug("vault indexing completed", "indexed", indexed, "updated", updated)
@@ -1301,6 +1323,10 @@ func (e *Engine) IndexNote(ctx context.Context, relPath string) error {
 
 	// 4. Refresh Chunks (preserving embeddings for unchanged content_hash)
 	if err := syncNoteChunksTx(ctx, tx, note, mtimeUnix, exists); err != nil {
+		return err
+	}
+
+	if err := bumpWriteSeqTx(ctx, tx); err != nil {
 		return err
 	}
 
