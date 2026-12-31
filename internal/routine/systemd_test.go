@@ -2,6 +2,7 @@ package routine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,5 +180,46 @@ func TestSystemdAdapter_Install_And_Uninstall(t *testing.T) {
 	}
 	if _, err := os.Stat(timerPath); !os.IsNotExist(err) {
 		t.Errorf("timer file still exists after uninstall")
+	}
+}
+
+func TestSystemdAdapter_InstallRejectsInvalidSchedule(t *testing.T) {
+	unitDir := t.TempDir()
+	runner := &mockRunner{}
+	adapter := NewSystemdAdapter(unitDir, "/usr/local/bin/daneel", runner)
+
+	r := Routine{
+		Name:        "bad",
+		Command:     "tidy",
+		Schedule:    "Mon..Fri *-*-* 8-20/3:35:00",
+		Description: "Invalid cron range",
+		Enabled:     true,
+	}
+	if err := adapter.Install(context.Background(), r); err == nil {
+		t.Fatalf("expected Install to reject invalid schedule %q", r.Schedule)
+	}
+	if _, err := os.Stat(filepath.Join(unitDir, "daneel-bad.timer")); !os.IsNotExist(err) {
+		t.Errorf("expected no timer file to be written for invalid schedule")
+	}
+}
+
+func TestSystemdAdapter_InstallPropagatesEnableError(t *testing.T) {
+	unitDir := t.TempDir()
+	runner := &mockRunner{errToRet: errors.New("bad unit file setting")}
+	adapter := NewSystemdAdapter(unitDir, "/usr/local/bin/daneel", runner)
+
+	r := Routine{
+		Name:        "tidy",
+		Command:     "tidy",
+		Schedule:    "35 8-20/3 * * 1-5",
+		Description: "Link self-healing",
+		Enabled:     true,
+	}
+	err := adapter.Install(context.Background(), r)
+	if err == nil {
+		t.Fatalf("expected Install to propagate systemctl enable error")
+	}
+	if !strings.Contains(err.Error(), "bad unit file setting") {
+		t.Errorf("expected error to mention enable failure, got %v", err)
 	}
 }

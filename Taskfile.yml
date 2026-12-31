@@ -47,9 +47,15 @@ tasks:
         go test -bench=. -benchmem ./internal/search/...
 
   lint:
-    desc: Runs strict static analysis with golangci-lint
+    desc: Runs strict static analysis with golangci-lint and routine schedule validation
     cmds:
       - 'golangci-lint run ./...'
+      - task: lint-routines
+
+  lint-routines:
+    desc: Validates routine schedules and systemd OnCalendar unit generation
+    cmds:
+      - go test -v ./internal/routine/... -run 'TestParseScheduleToOnCalendar|TestValidateOnCalendar|TestAllDefaultRoutines|TestSystemd'
 
   vulncheck:
     desc: Runs govulncheck to find known vulnerabilities

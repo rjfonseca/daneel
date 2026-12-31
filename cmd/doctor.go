@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -103,6 +104,21 @@ func checkPerformanceBudgets(vaultPath, dbPath string, budgets perfBudgets) []Li
 	return issues
 }
 
+func checkRoutineSchedules(ctx context.Context, rCfg config.RoutinesConfig) []LintIssue {
+	var issues []LintIssue
+	for name, item := range rCfg.Items {
+		onCal := routine.ParseScheduleToOnCalendar(item.Schedule)
+		if err := routine.ValidateSystemdCalendar(ctx, onCal); err != nil {
+			issues = append(issues, LintIssue{
+				FilePath: ".daneel.yaml",
+				Severity: "error",
+				Message:  fmt.Sprintf("Invalid routine schedule for %q (%q -> %q): %v", name, item.Schedule, onCal, err),
+			})
+		}
+	}
+	return issues
+}
+
 var (
 	doctorForce   bool
 	doctorCompact bool
@@ -193,6 +209,7 @@ var doctorCmd = &cobra.Command{
 		}
 
 		report.Issues = append(report.Issues, checkPerformanceBudgets(cfg.VaultPath, cfg.DBPath, defaultPerfBudgets)...)
+		report.Issues = append(report.Issues, checkRoutineSchedules(cmd.Context(), cfg.GetRoutinesConfig())...)
 		report.TotalConnections = totalLinks
 		report.IssuesCount = len(report.Issues)
 

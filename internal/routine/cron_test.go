@@ -1,6 +1,12 @@
 package routine
 
-import "testing"
+import (
+	"context"
+	"os/exec"
+	"testing"
+
+	"github.com/rjfonseca/daneel/internal/config"
+)
 
 func TestParseScheduleToOnCalendar(t *testing.T) {
 	tests := []struct {
@@ -43,12 +49,65 @@ func TestParseScheduleToOnCalendar(t *testing.T) {
 		{name: "whitespace padded", input: "  hourly  ", expected: "hourly"},
 	}
 
+	hasSystemdAnalyze := func() bool {
+		_, err := exec.LookPath("systemd-analyze")
+		return err == nil
+	}()
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := ParseScheduleToOnCalendar(tt.input)
 			if got != tt.expected {
 				t.Errorf("ParseScheduleToOnCalendar(%q) = %q, want %q", tt.input, got, tt.expected)
 			}
+			if err := ValidateOnCalendar(got); err != nil {
+				t.Errorf("ValidateOnCalendar(%q) failed: %v", got, err)
+			}
+			if hasSystemdAnalyze {
+				if err := ValidateSystemdCalendar(context.Background(), got); err != nil {
+					t.Errorf("systemd-analyze rejected %q (from %q): %v", got, tt.input, err)
+				}
+			}
 		})
+	}
+}
+
+func TestValidateOnCalendar_RejectsInvalidSpecs(t *testing.T) {
+	invalid := []string{
+		"",
+		"   ",
+		"20 8,13 * * 1-5",
+		"Mon..Fri *-*-* 8-20:15,45:00",
+		"Mon..Fri *-*-* 8-20/3:35:00",
+		"*-*-* 08:20-30:00",
+	}
+	for _, spec := range invalid {
+		if err := ValidateOnCalendar(spec); err == nil {
+			t.Errorf("expected ValidateOnCalendar(%q) to fail, got nil", spec)
+		}
+	}
+
+	valid := []string{
+		"hourly",
+		"daily",
+		"2026-01-01 00:00:00",
+		"*:00,30:00",
+		"Mon..Fri *-*-* 08,11,14,17,20:35:00",
+		"*-*-* 00,06,12,18:00:00",
+	}
+	for _, spec := range valid {
+		if err := ValidateOnCalendar(spec); err != nil {
+			t.Errorf("expected ValidateOnCalendar(%q) to pass, got %v", spec, err)
+		}
+	}
+}
+
+func TestAllDefaultRoutines_ValidSystemdCalendar(t *testing.T) {
+	defaults := config.DefaultRoutinesConfig()
+	for name, item := range defaults.Items {
+		onCal := ParseScheduleToOnCalendar(item.Schedule)
+		if err := ValidateSystemdCalendar(context.Background(), onCal); err != nil {
+			t.Errorf("default routine %q schedule %q -> %q invalid: %v", name, item.Schedule, onCal, err)
+		}
 	}
 }
