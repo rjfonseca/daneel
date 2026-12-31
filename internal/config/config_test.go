@@ -482,16 +482,16 @@ func TestRoutinesConfig(t *testing.T) {
 	if syncRoutine, ok := routines.Items["sync"]; !ok || syncRoutine.Enabled || syncRoutine.Command != "sync" {
 		t.Errorf("expected sync routine disabled by default, got %+v", syncRoutine)
 	}
-	if tidy, ok := routines.Items["tidy"]; !ok || !tidy.Enabled || tidy.Schedule != "hourly" {
+	if tidy, ok := routines.Items["tidy"]; !ok || !tidy.Enabled || tidy.Schedule != "35 */3 * * *" {
 		t.Errorf("expected tidy routine configured, got %+v", tidy)
 	}
-	if harvest, ok := routines.Items["harvest"]; !ok || !harvest.Enabled || harvest.Schedule != "0 */6 * * *" {
+	if harvest, ok := routines.Items["harvest"]; !ok || !harvest.Enabled || harvest.Schedule != "5 */6 * * *" {
 		t.Errorf("expected harvest routine configured, got %+v", harvest)
 	}
-	if doc, ok := routines.Items["doctor"]; !ok || !doc.Enabled || doc.Schedule != "*-*-* 06:00:00" {
+	if doc, ok := routines.Items["doctor"]; !ok || !doc.Enabled || doc.Schedule != "*-*-* 06:45:00" {
 		t.Errorf("expected doctor routine configured, got %+v", doc)
 	}
-	if emb, ok := routines.Items["embed"]; !ok || !emb.Enabled || emb.Schedule != "*/30 * * * *" {
+	if emb, ok := routines.Items["embed"]; !ok || !emb.Enabled || emb.Schedule != "15,45 * * * *" {
 		t.Errorf("expected embed routine configured, got %+v", emb)
 	}
 
@@ -995,13 +995,13 @@ func TestEmbeddingsScopesAndDefaultEmbedRoutine(t *testing.T) {
 		t.Fatalf("expected default scopes [all], got %v", defScopes)
 	}
 
-	// DefaultRoutinesConfig includes embed routine every 30m with --embed --embed-limit 500
+	// DefaultRoutinesConfig includes embed routine staggered at :15,:45 with --embed --embed-limit 500
 	routines := DefaultRoutinesConfig()
 	embedItem, ok := routines.Items["embed"]
 	if !ok {
 		t.Fatal("expected 'embed' routine in DefaultRoutinesConfig")
 	}
-	if !embedItem.Enabled || embedItem.Schedule != "*/30 * * * *" || embedItem.Command != "index" {
+	if !embedItem.Enabled || embedItem.Schedule != "15,45 * * * *" || embedItem.Command != "index" {
 		t.Fatalf("unexpected embed routine config: %+v", embedItem)
 	}
 }

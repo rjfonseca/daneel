@@ -92,6 +92,73 @@ func TestGraphServer_GetRoutinesOverview(t *testing.T) {
 	}
 }
 
+func TestGraphServer_GetGalaxyCacheHitAndInvalidation(t *testing.T) {
+	tempVault := t.TempDir()
+	notesDir := filepath.Join(tempVault, "notes")
+	if err := os.MkdirAll(notesDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notesDir, "a.md"), []byte("# Note A\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	dbPath := filepath.Join(tempVault, ".daneel", "cache", "vault_index.db")
+	engine, err := search.Open(dbPath, tempVault)
+	if err != nil {
+		t.Fatalf("search.Open failed: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.IndexVault(context.Background(), []string{"notes"}, true); err != nil {
+		t.Fatalf("IndexVault failed: %v", err)
+	}
+
+	server := &GraphServer{
+		engine:   engine,
+		vaultDir: tempVault,
+	}
+
+	req := connect.NewRequest(&graphv1.GetGalaxyRequest{})
+	res1, err := server.GetGalaxy(context.Background(), req)
+	if err != nil {
+		t.Fatalf("first GetGalaxy failed: %v", err)
+	}
+	if server.galaxyCacheHits != 0 {
+		t.Fatalf("expected 0 cache hits on first call, got %d", server.galaxyCacheHits)
+	}
+
+	res2, err := server.GetGalaxy(context.Background(), req)
+	if err != nil {
+		t.Fatalf("second GetGalaxy failed: %v", err)
+	}
+	if server.galaxyCacheHits != 1 {
+		t.Fatalf("expected 1 cache hit on second call, got %d", server.galaxyCacheHits)
+	}
+	if res1.Msg.Stats.TotalNotes != res2.Msg.Stats.TotalNotes {
+		t.Fatalf("expected identical TotalNotes, got %d vs %d", res1.Msg.Stats.TotalNotes, res2.Msg.Stats.TotalNotes)
+	}
+
+	// Ensure last_sync_at changes on reindex.
+	time.Sleep(5 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(notesDir, "b.md"), []byte("# Note B\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.IndexVault(context.Background(), []string{"notes"}, false); err != nil {
+		t.Fatalf("second IndexVault failed: %v", err)
+	}
+
+	res3, err := server.GetGalaxy(context.Background(), req)
+	if err != nil {
+		t.Fatalf("third GetGalaxy failed: %v", err)
+	}
+	if server.galaxyCacheHits != 1 {
+		t.Fatalf("expected cache invalidation (still 1 hit), got %d", server.galaxyCacheHits)
+	}
+	if res3.Msg.Stats.TotalNotes != res1.Msg.Stats.TotalNotes+1 {
+		t.Fatalf("expected TotalNotes to increase by 1, got %d -> %d", res1.Msg.Stats.TotalNotes, res3.Msg.Stats.TotalNotes)
+	}
+}
+
 func TestGraphServer_GetStaffTelemetry(t *testing.T) {
 	tempVault := t.TempDir()
 	dailyDir := filepath.Join(tempVault, "daily")

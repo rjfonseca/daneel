@@ -850,32 +850,32 @@ func DefaultRoutinesConfig() RoutinesConfig {
 		Items: map[string]RoutineItemConfig{
 			"tidy": {
 				Enabled:     true,
-				Schedule:    "hourly",
+				Schedule:    "35 */3 * * *",
 				Command:     "tidy",
 				Description: "Deterministic link self-healing and MOC reconciliation",
 			},
 			"harvest": {
 				Enabled:     true,
-				Schedule:    "0 */6 * * *",
+				Schedule:    "5 */6 * * *",
 				Command:     "harvest",
 				Description: "Harvest remote documentation from GitLab/GitHub",
 			},
 			"doctor": {
 				Enabled:     true,
-				Schedule:    "*-*-* 06:00:00",
+				Schedule:    "*-*-* 06:45:00",
 				Command:     "doctor",
 				Description: "Daily vault health audit and OKF compliance check",
 			},
 			"embed": {
 				Enabled:     true,
-				Schedule:    "*/30 * * * *",
+				Schedule:    "15,45 * * * *",
 				Command:     "index",
 				Args:        []string{"--embed", "--embed-limit", "500"},
 				Description: "Incremental background vector embedding convergence (curated vault first, then sources)",
 			},
 			"sync": {
 				Enabled:     false,
-				Schedule:    "0 18 * * 1-5",
+				Schedule:    "55 17 * * 1-5",
 				Command:     "sync",
 				Description: "End-of-day private vault commit and push (excluding public/)",
 			},

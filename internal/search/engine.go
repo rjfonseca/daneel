@@ -199,7 +199,7 @@ func (e *Engine) ensureSourcesDB() (*sql.DB, error) {
 	return e.sourcesDB, nil
 }
 
-// Close closes the underlying database connections.
+// Close closes the underlying database connections after a best-effort passive WAL checkpoint.
 func (e *Engine) Close() error {
 	e.sourcesMu.Lock()
 	sdb := e.sourcesDB
@@ -208,11 +208,17 @@ func (e *Engine) Close() error {
 
 	var errs []error
 	if sdb != nil {
+		if !isMemoryDBPath(e.sourcesDBPath) {
+			_, _ = sdb.Exec("PRAGMA wal_checkpoint(PASSIVE)")
+		}
 		if err := sdb.Close(); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if e.db != nil {
+		if !isMemoryDBPath(e.dbPath) {
+			_, _ = e.db.Exec("PRAGMA wal_checkpoint(PASSIVE)")
+		}
 		if err := e.db.Close(); err != nil {
 			errs = append(errs, err)
 		}
@@ -595,7 +601,13 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 		return err
 	}
 	if found && val == "1" {
-		return nil
+		var hasLegacy int
+		if err := e.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM notes_meta WHERE scope = 'sources')").Scan(&hasLegacy); err != nil {
+			return err
+		}
+		if hasLegacy == 0 {
+			return nil
+		}
 	}
 
 	var count int
@@ -630,10 +642,113 @@ func (e *Engine) migrateSourcesFromMainDB(ctx context.Context) error {
 		if _, err := e.db.ExecContext(ctx, "VACUUM"); err != nil {
 			return err
 		}
+		if !isMemoryDBPath(e.dbPath) {
+			_, _ = e.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+		}
 		slog.Debug("migrated legacy sources rows out of primary index", "removed_rows", count)
 	}
 
 	return e.setMetadata(ctx, e.db, metaKeySourcesMigrated, "1")
+}
+
+// CompactionReport summarizes space reclaimed by SQLite VACUUM and WAL truncation.
+type CompactionReport struct {
+	MainBytesBefore    int64
+	MainBytesAfter     int64
+	MainVacuumed       bool
+	MainLegacyRemoved  int
+	SourcesBytesBefore int64
+	SourcesBytesAfter  int64
+	SourcesVacuumed    bool
+	FreedBytes         int64
+}
+
+func dbTotalDiskBytes(dbPath string) int64 {
+	if dbPath == "" || isMemoryDBPath(dbPath) {
+		return 0
+	}
+	var total int64
+	for _, p := range []string{dbPath, dbPath + "-wal"} {
+		if fi, err := os.Stat(p); err == nil {
+			total += fi.Size()
+		}
+	}
+	return total
+}
+
+func compactSingleDB(ctx context.Context, targetDB *sql.DB, dbPath string, minFreelistRatio float64) (before, after int64, vacuumed bool, err error) {
+	if targetDB == nil {
+		return 0, 0, false, nil
+	}
+	before = dbTotalDiskBytes(dbPath)
+
+	var pageCount, freelistCount int64
+	if err := targetDB.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pageCount); err != nil {
+		return before, before, false, err
+	}
+	if err := targetDB.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&freelistCount); err != nil {
+		return before, before, false, err
+	}
+
+	if pageCount > 0 && freelistCount > 0 && float64(freelistCount)/float64(pageCount) >= minFreelistRatio {
+		if _, err := targetDB.ExecContext(ctx, "VACUUM"); err != nil {
+			return before, before, false, fmt.Errorf("vacuum %s: %w", dbPath, err)
+		}
+		vacuumed = true
+	}
+
+	if !isMemoryDBPath(dbPath) {
+		_, _ = targetDB.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	}
+
+	after = dbTotalDiskBytes(dbPath)
+	return before, after, vacuumed, nil
+}
+
+// Compact purges residual legacy sources rows from the primary DB, runs VACUUM when
+// dead freelist pages meet or exceed minFreelistRatio, and truncates WAL files.
+func (e *Engine) Compact(ctx context.Context, minFreelistRatio float64) (CompactionReport, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	var rep CompactionReport
+	mainBefore := dbTotalDiskBytes(e.dbPath)
+
+	var legacyCount int
+	_ = e.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notes_meta WHERE scope = 'sources'").Scan(&legacyCount)
+	if err := e.migrateSourcesFromMainDB(ctx); err != nil {
+		return rep, fmt.Errorf("migrate legacy sources: %w", err)
+	}
+	rep.MainLegacyRemoved = legacyCount
+
+	_, mainAfter, mainVac, err := compactSingleDB(ctx, e.db, e.dbPath, minFreelistRatio)
+	if err != nil {
+		return rep, err
+	}
+	rep.MainBytesBefore = mainBefore
+	rep.MainBytesAfter = mainAfter
+	rep.MainVacuumed = mainVac || legacyCount > 0
+
+	if e.sourcesDB != nil || e.sourcesDBExistsOnDisk() {
+		sdb, err := e.ensureSourcesDB()
+		if err != nil {
+			return rep, err
+		}
+		srcBefore, srcAfter, srcVac, err := compactSingleDB(ctx, sdb, e.sourcesDBPath, minFreelistRatio)
+		if err != nil {
+			return rep, err
+		}
+		rep.SourcesBytesBefore = srcBefore
+		rep.SourcesBytesAfter = srcAfter
+		rep.SourcesVacuumed = srcVac
+	}
+
+	freed := (rep.MainBytesBefore - rep.MainBytesAfter) + (rep.SourcesBytesBefore - rep.SourcesBytesAfter)
+	if freed > 0 {
+		rep.FreedBytes = freed
+	}
+	return rep, nil
 }
 
 func loadExistingNotes(ctx context.Context, targetDB *sql.DB) map[string]existingNoteInfo {

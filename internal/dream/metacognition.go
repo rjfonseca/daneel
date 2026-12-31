@@ -324,6 +324,16 @@ Analysis of coupling, contracts, and shared protocols between %s and %s.
 	return drafts, nil
 }
 
+func countNewSyntheses(syntheses []SynthesisDraft) int {
+	n := 0
+	for _, s := range syntheses {
+		if strings.TrimSpace(s.CreatedPath) != "" {
+			n++
+		}
+	}
+	return n
+}
+
 func isNoOpEvolutionReport(report *FullDreamReport) bool {
 	if report == nil {
 		return true
@@ -333,10 +343,29 @@ func isNoOpEvolutionReport(report *FullDreamReport) bool {
 	}
 	if report.Metacognition != nil {
 		m := report.Metacognition
-		if len(m.Bottlenecks) > 0 || len(m.Syntheses) > 0 || len(m.Insights) > 0 {
+		if len(m.Bottlenecks) > 0 || countNewSyntheses(m.Syntheses) > 0 || len(m.Insights) > 0 {
 			return false
 		}
 		if m.InputTokens > 0 || m.CacheReadTokens > 0 || m.OutputTokens > 0 || m.EstimatedCostUSD > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func hasSameDailyRecurringInsights(existingContent, date string, m *MetacognitiveReport) bool {
+	if m == nil || len(m.Insights) == 0 {
+		return false
+	}
+	marker := fmt.Sprintf("## [%s]", date)
+	idx := strings.LastIndex(existingContent, marker)
+	if idx < 0 {
+		return false
+	}
+	tail := existingContent[idx:]
+	for _, in := range m.Insights {
+		needle := fmt.Sprintf("• *[%s]* %s", strings.ToUpper(in.Category), in.Observation)
+		if !strings.Contains(tail, needle) {
 			return false
 		}
 	}
@@ -361,6 +390,19 @@ Chronological, introspective record of Dream Cycle executions, efficiency metric
 
 ---
 `
+	}
+
+	if report.FixedLinksCount == 0 && report.BrokenLinksCount == 0 && report.Metacognition != nil {
+		m := report.Metacognition
+		if countNewSyntheses(m.Syntheses) == 0 &&
+			len(m.Bottlenecks) == 0 &&
+			m.InputTokens == 0 &&
+			m.CacheReadTokens == 0 &&
+			m.OutputTokens == 0 &&
+			m.EstimatedCostUSD == 0 &&
+			hasSameDailyRecurringInsights(existingContent, date, m) {
+			return nil
+		}
 	}
 
 	var sb strings.Builder

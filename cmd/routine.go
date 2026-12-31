@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rjfonseca/daneel/internal/config"
 	"github.com/rjfonseca/daneel/internal/routine"
 	"github.com/rjfonseca/daneel/internal/telemetry"
 	"github.com/rjfonseca/daneel/internal/toon"
@@ -396,6 +397,22 @@ var routineExecCmd = &cobra.Command{
 				}
 			}
 		}
+
+		lockVaultDir := ""
+		if cfg != nil {
+			lockVaultDir = cfg.VaultPath
+		}
+		lockDir := config.ResolveVaultCacheDir(lockVaultDir)
+		if lockVaultDir != "" {
+			lockDir = filepath.Join(lockVaultDir, ".daneel", "cache")
+		}
+		lockCtx, lockCancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
+		defer lockCancel()
+		unlock, lockErr := routine.AcquireRoutineLock(lockCtx, filepath.Join(lockDir, "routine.lock"))
+		if lockErr != nil {
+			return fmt.Errorf("failed to acquire routine lock for %s: %w", name, lockErr)
+		}
+		defer unlock()
 
 		startedAt := time.Now()
 		startUnix := startedAt.Unix()

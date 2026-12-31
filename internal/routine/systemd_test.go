@@ -98,6 +98,15 @@ func TestSystemdAdapter_Install_And_Uninstall(t *testing.T) {
 	if !strings.Contains(svcContent, "Description=Daneel Routine: Link self-healing") {
 		t.Errorf("expected Description in service, got:\n%s", svcContent)
 	}
+	if !strings.Contains(svcContent, "Nice=10") {
+		t.Errorf("expected Nice=10 in service, got:\n%s", svcContent)
+	}
+	if !strings.Contains(svcContent, "IOSchedulingClass=best-effort") {
+		t.Errorf("expected IOSchedulingClass=best-effort in service, got:\n%s", svcContent)
+	}
+	if !strings.Contains(svcContent, "IOSchedulingPriority=7") {
+		t.Errorf("expected IOSchedulingPriority=7 in service, got:\n%s", svcContent)
+	}
 
 	timerBytes, err := os.ReadFile(timerPath)
 	if err != nil {
@@ -109,6 +118,9 @@ func TestSystemdAdapter_Install_And_Uninstall(t *testing.T) {
 	}
 	if !strings.Contains(timerContent, "Persistent=true") {
 		t.Errorf("expected Persistent=true in timer, got:\n%s", timerContent)
+	}
+	if !strings.Contains(timerContent, "RandomizedDelaySec=15s") {
+		t.Errorf("expected RandomizedDelaySec=15s in timer, got:\n%s", timerContent)
 	}
 
 	// Verify systemctl commands called

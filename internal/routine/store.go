@@ -182,7 +182,7 @@ func tryOpenSQLite(dbPath string) (*SQLiteStore, error) {
 
 	dsn := dbPath
 	if dbPath != ":memory:" {
-		dsn = fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)", dbPath)
+		dsn = fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_pragma=wal_autocheckpoint(200)", dbPath)
 	}
 
 	db, err := sql.Open("sqlite", dsn)
@@ -871,11 +871,25 @@ func (s *SQLiteStore) GetModelUsageAggregates(ctx context.Context, sinceUnix int
 	return results, rows.Err()
 }
 
-// Close closes the underlying database connection.
+// Checkpoint flushes and truncates the SQLite WAL file.
+func (s *SQLiteStore) Checkpoint(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil || s.dbPath == ":memory:" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	return err
+}
+
+// Close closes the underlying database connection after a best-effort passive WAL checkpoint.
 func (s *SQLiteStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.db != nil {
+		if s.dbPath != ":memory:" {
+			_, _ = s.db.Exec("PRAGMA wal_checkpoint(PASSIVE)")
+		}
 		return s.db.Close()
 	}
 	return nil

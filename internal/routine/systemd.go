@@ -19,6 +19,9 @@ After=network.target
 
 [Service]
 Type=oneshot
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 ExecStart={{.Executable}} routine exec {{.Name}} --trigger=systemd
 StandardOutput=journal
 StandardError=journal
@@ -30,6 +33,7 @@ Description=Timer for Daneel Routine: {{.Description}}
 [Timer]
 OnCalendar={{.OnCalendar}}
 Persistent=true
+RandomizedDelaySec=15s
 
 [Install]
 WantedBy=timers.target

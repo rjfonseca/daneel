@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/rjfonseca/daneel/internal/lore"
+	"github.com/rjfonseca/daneel/internal/routine"
+	"github.com/rjfonseca/daneel/internal/search"
 	"github.com/rjfonseca/daneel/internal/toon"
 	"github.com/rjfonseca/daneel/internal/vault"
 )
@@ -31,7 +33,10 @@ type LintReport struct {
 	Issues            []LintIssue `json:"issues"`
 }
 
-var doctorForce bool
+var (
+	doctorForce   bool
+	doctorCompact bool
+)
 
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
@@ -94,6 +99,25 @@ var doctorCmd = &cobra.Command{
 		report.TotalConnections = totalLinks
 		report.IssuesCount = len(report.Issues)
 
+		var compactReport *search.CompactionReport
+		if doctorCompact {
+			sEngine, sErr := search.Open(cfg.DBPath, cfg.VaultPath)
+			if sErr != nil {
+				return fmt.Errorf("failed to open search engine for compaction: %w", sErr)
+			}
+			rep, cErr := sEngine.Compact(cmd.Context(), 0.0)
+			_ = sEngine.Close()
+			if cErr != nil {
+				return fmt.Errorf("sqlite compaction failed: %w", cErr)
+			}
+			compactReport = &rep
+
+			if rStore, rErr := routine.OpenDefaultStore(cfg.VaultPath); rErr == nil && rStore != nil {
+				_ = rStore.Checkpoint(cmd.Context())
+				_ = rStore.Close()
+			}
+		}
+
 		if toonOut {
 			headers := []string{"file", "severity", "message"}
 			rows := make([][]string, len(report.Issues))
@@ -124,6 +148,16 @@ var doctorCmd = &cobra.Command{
 		fmt.Printf("• Synaptic Nodes (Notes):       %d\n", report.TotalNotesScanned)
 		fmt.Printf("• Knowledge Pathways (Links):    %d\n", report.TotalConnections)
 		fmt.Printf("• Memory Storage Core (SQLite):  %s\n", metaStyle.Render("Active & Healthy"))
+		if compactReport != nil {
+			fmt.Printf("• SQLite Compaction:             main %.1fMB → %.1fMB (legacy purged: %d) | sources %.1fMB → %.1fMB | freed %.1fMB\n",
+				float64(compactReport.MainBytesBefore)/(1024*1024),
+				float64(compactReport.MainBytesAfter)/(1024*1024),
+				compactReport.MainLegacyRemoved,
+				float64(compactReport.SourcesBytesBefore)/(1024*1024),
+				float64(compactReport.SourcesBytesAfter)/(1024*1024),
+				float64(compactReport.FreedBytes)/(1024*1024),
+			)
+		}
 
 		if report.IssuesCount == 0 {
 			fmt.Printf("\n%s Synaptic graph is 100%% coherent. Zero entropy detected.\n\n", passStyle.Render("✅ Positronic Stability: Optimal"))
@@ -149,5 +183,6 @@ var doctorCmd = &cobra.Command{
 
 func init() {
 	doctorCmd.Flags().BoolVar(&doctorForce, "force", false, "Force full vault scan, bypassing incremental mtime watermarks")
+	doctorCmd.Flags().BoolVar(&doctorCompact, "compact", false, "Purge residual legacy sources rows, run SQLite VACUUM, and truncate WAL files")
 	RootCmd.AddCommand(doctorCmd)
 }

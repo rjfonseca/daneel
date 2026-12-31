@@ -38,12 +38,16 @@ import (
 )
 
 type GraphServer struct {
-	engine         *search.Engine
-	vaultDir       string
-	daemonClient   *daemon.Client
-	cfg            *config.Config
-	routineStoreMu sync.Mutex
-	routineStore   routine.Store
+	engine          *search.Engine
+	vaultDir        string
+	daemonClient    *daemon.Client
+	cfg             *config.Config
+	routineStoreMu  sync.Mutex
+	routineStore    routine.Store
+	galaxyCacheMu   sync.RWMutex
+	galaxyCacheKey  string
+	galaxyCacheResp *graphv1.GetGalaxyResponse
+	galaxyCacheHits int64
 }
 
 func (s *GraphServer) getRoutineStore() routine.Store {
@@ -206,6 +210,27 @@ func queryNoteMeta(ctx context.Context, dbs []*sql.DB, relPath string) (string, 
 	return "", "", "", 0, lastErr
 }
 
+func computeGalaxyCacheKey(ctx context.Context, dbs []*sql.DB, vaultDir string) string {
+	var b strings.Builder
+	for i, db := range dbs {
+		if db == nil {
+			continue
+		}
+		var syncAt string
+		_ = db.QueryRowContext(ctx, "SELECT value FROM index_metadata WHERE key = 'last_sync_at'").Scan(&syncAt)
+		fmt.Fprintf(&b, "db%d=%s|", i, syncAt)
+	}
+	dailyRel := config.DailyDir(vaultDir)
+	dailyDir := filepath.Join(vaultDir, filepath.FromSlash(dailyRel))
+	if fi, err := os.Stat(dailyDir); err == nil {
+		fmt.Fprintf(&b, "daily_mt=%d|", fi.ModTime().UnixNano())
+	}
+	if entries, err := os.ReadDir(dailyDir); err == nil {
+		fmt.Fprintf(&b, "daily_n=%d|", len(entries))
+	}
+	return b.String()
+}
+
 func (s *GraphServer) GetGalaxy(
 	ctx context.Context,
 	req *connect.Request[graphv1.GetGalaxyRequest],
@@ -217,17 +242,29 @@ func (s *GraphServer) GetGalaxy(
 		dbs = append(dbs, sourcesDB)
 	}
 
+	vaultDir := s.vaultDir
+	if vaultDir == "" && s.cfg != nil {
+		vaultDir = s.cfg.VaultPath
+	}
+
+	cacheKey := computeGalaxyCacheKey(ctx, dbs, vaultDir)
+	s.galaxyCacheMu.RLock()
+	if s.galaxyCacheResp != nil && s.galaxyCacheKey == cacheKey {
+		cached := s.galaxyCacheResp
+		s.galaxyCacheMu.RUnlock()
+		s.galaxyCacheMu.Lock()
+		s.galaxyCacheHits++
+		s.galaxyCacheMu.Unlock()
+		return connect.NewResponse(cached), nil
+	}
+	s.galaxyCacheMu.RUnlock()
+
 	links, degreeMap, err := loadGalaxyLinks(ctx, dbs)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if links == nil {
 		links = []*graphv1.Link{}
-	}
-
-	vaultDir := s.vaultDir
-	if vaultDir == "" && s.cfg != nil {
-		vaultDir = s.cfg.VaultPath
 	}
 
 	nodes, distinctRoots, indexedPaths, err := loadGalaxyNodesMeta(ctx, dbs, vaultDir, degreeMap)
@@ -318,7 +355,7 @@ func (s *GraphServer) GetGalaxy(
 		}
 	}
 
-	res := connect.NewResponse(&graphv1.GetGalaxyResponse{
+	respMsg := &graphv1.GetGalaxyResponse{
 		Nodes: nodes,
 		Links: links,
 		Stats: &graphv1.GalaxyStats{
@@ -332,8 +369,14 @@ func (s *GraphServer) GetGalaxy(
 		},
 		PinnedAnchors: protoAnchors,
 		WeeklyPattern: weeklyPattern,
-	})
-	return res, nil
+	}
+	finalKey := computeGalaxyCacheKey(ctx, dbs, vaultDir)
+	s.galaxyCacheMu.Lock()
+	s.galaxyCacheKey = finalKey
+	s.galaxyCacheResp = respMsg
+	s.galaxyCacheMu.Unlock()
+
+	return connect.NewResponse(respMsg), nil
 }
 
 //nolint:misspell
