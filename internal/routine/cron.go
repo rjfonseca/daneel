@@ -1,10 +1,76 @@
 package routine
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
+
+var (
+	reSystemdDatePrefix = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}\b`)
+	systemdPresets      = map[string]bool{
+		"minutely":     true,
+		"hourly":       true,
+		"daily":        true,
+		"monthly":      true,
+		"weekly":       true,
+		"yearly":       true,
+		"annually":     true,
+		"quarterly":    true,
+		"semiannually": true,
+	}
+	reSystemdTimeToken = regexp.MustCompile(`^[0-9*,./~]+:[0-9*,./~]+(?::[0-9*,./~]+)?$`)
+)
+
+// ValidateOnCalendar performs deterministic static validation of a systemd OnCalendar expression.
+func ValidateOnCalendar(expr string) error {
+	s := strings.TrimSpace(expr)
+	if s == "" {
+		return fmt.Errorf("empty OnCalendar expression")
+	}
+	if systemdPresets[strings.ToLower(s)] {
+		return nil
+	}
+	fields := strings.Fields(s)
+	if len(fields) >= 5 {
+		return fmt.Errorf("unparsed cron expression %q (expected systemd OnCalendar syntax)", s)
+	}
+	timeField := fields[len(fields)-1]
+	if !strings.Contains(timeField, ":") {
+		return fmt.Errorf("missing time field (HH:MM[:SS]) in OnCalendar %q", s)
+	}
+	if strings.Contains(timeField, "-") {
+		return fmt.Errorf("invalid '-' range in systemd time field %q (use '..' or expanded list)", timeField)
+	}
+	if !reSystemdTimeToken.MatchString(timeField) {
+		return fmt.Errorf("invalid systemd time field %q in OnCalendar %q", timeField, s)
+	}
+	return nil
+}
+
+// ValidateSystemdCalendar validates expr statically and, when systemd-analyze is available,
+// verifies acceptance with `systemd-analyze calendar`.
+func ValidateSystemdCalendar(ctx context.Context, expr string) error {
+	if err := ValidateOnCalendar(expr); err != nil {
+		return err
+	}
+	bin, err := exec.LookPath("systemd-analyze")
+	if err != nil {
+		return nil //nolint:nilerr // systemd-analyze is optional outside Linux/systemd hosts
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, bin, "calendar", expr) //nolint:gosec
+	if out, runErr := cmd.CombinedOutput(); runErr != nil {
+		return fmt.Errorf("systemd-analyze rejected %q: %s (%w)", expr, strings.TrimSpace(string(out)), runErr)
+	}
+	return nil
+}
 
 var dayOfWeekMap = map[string]string{
 	"0": "Sun",
@@ -39,7 +105,7 @@ func ParseScheduleToOnCalendar(schedule string) string {
 
 	// If already in systemd calendar format or explicit timestamp
 	if strings.Contains(s, "*-*-*") || strings.Contains(s, "*:*:*") ||
-		strings.Contains(s, "..") || strings.HasPrefix(s, "20") {
+		strings.Contains(s, "..") || reSystemdDatePrefix.MatchString(s) {
 		return s
 	}
 
@@ -114,37 +180,82 @@ func ParseScheduleToOnCalendar(schedule string) string {
 }
 
 func expandNumberList(field string, maxVal int) string {
+	field = strings.TrimSpace(field)
 	if field == "*" {
 		return "*"
 	}
 
-	if strings.HasPrefix(field, "*/") {
-		stepStr := strings.TrimPrefix(field, "*/")
-		if step, err := strconv.Atoi(stepStr); err == nil && step > 0 {
-			var vals []string
-			for v := 0; v <= maxVal; v += step {
-				vals = append(vals, fmt.Sprintf("%02d", v))
+	seen := make(map[int]bool)
+	parts := strings.Split(field, ",")
+	for _, raw := range parts {
+		part := strings.TrimSpace(raw)
+		if part == "" {
+			continue
+		}
+
+		step := 1
+		rangeExpr := part
+		if strings.Contains(part, "/") {
+			slashParts := strings.SplitN(part, "/", 2)
+			s, err := strconv.Atoi(strings.TrimSpace(slashParts[1]))
+			if err != nil || s <= 0 {
+				return field
 			}
-			return strings.Join(vals, ",")
+			step = s
+			rangeExpr = strings.TrimSpace(slashParts[0])
 		}
-	}
 
-	if strings.Contains(field, ",") {
-		parts := strings.Split(field, ",")
-		var vals []string
-		for _, p := range parts {
-			if v, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-				vals = append(vals, fmt.Sprintf("%02d", v))
+		var start, end int
+		switch {
+		case rangeExpr == "*":
+			start, end = 0, maxVal
+		case strings.Contains(rangeExpr, "-"):
+			dashParts := strings.SplitN(rangeExpr, "-", 2)
+			a, errA := strconv.Atoi(strings.TrimSpace(dashParts[0]))
+			b, errB := strconv.Atoi(strings.TrimSpace(dashParts[1]))
+			if errA != nil || errB != nil || a > b {
+				return field
 			}
+			if a < 0 {
+				a = 0
+			}
+			if b > maxVal {
+				b = maxVal
+			}
+			start, end = a, b
+		default:
+			v, err := strconv.Atoi(rangeExpr)
+			if err != nil {
+				return field
+			}
+			if v < 0 || v > maxVal {
+				continue
+			}
+			if step == 1 {
+				seen[v] = true
+				continue
+			}
+			start, end = v, maxVal
 		}
-		if len(vals) > 0 {
-			return strings.Join(vals, ",")
+
+		for v := start; v <= end; v += step {
+			seen[v] = true
 		}
 	}
 
-	if v, err := strconv.Atoi(field); err == nil {
-		return fmt.Sprintf("%02d", v)
+	if len(seen) == 0 {
+		return field
 	}
 
-	return field
+	nums := make([]int, 0, len(seen))
+	for v := range seen {
+		nums = append(nums, v)
+	}
+	sort.Ints(nums)
+
+	vals := make([]string, len(nums))
+	for i, v := range nums {
+		vals[i] = fmt.Sprintf("%02d", v)
+	}
+	return strings.Join(vals, ",")
 }

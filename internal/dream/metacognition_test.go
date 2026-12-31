@@ -217,6 +217,127 @@ func TestMetacognition_SkipsNoOpEvolutionLog(t *testing.T) {
 	}
 }
 
+func TestMetacognition_SkipsExistingSynthesisAndDuplicateDailyInsights(t *testing.T) {
+	tempVault := t.TempDir()
+
+	existingOnly := &FullDreamReport{
+		Date:              "2026-12-31",
+		TotalFilesScanned: 100,
+		Metacognition: &MetacognitiveReport{
+			TotalDurationMs: 50,
+			Syntheses: []SynthesisDraft{
+				{Title: "Already exists", Slug: "existing-note", CreatedPath: ""},
+			},
+		},
+	}
+	if err := AppendEvolutionLog(tempVault, "2026-12-31", existingOnly); err != nil {
+		t.Fatalf("AppendEvolutionLog failed: %v", err)
+	}
+	logPath := filepath.Join(tempVault, "meta", "guides", "agent-evolution.md")
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("expected existing-only synthesis not to create %s", logPath)
+	}
+
+	recurring := &FullDreamReport{
+		Date:              "2026-12-31",
+		TotalFilesScanned: 100,
+		Metacognition: &MetacognitiveReport{
+			TotalDurationMs: 60,
+			Insights: []MetacognitiveInsight{
+				{Category: "performance", Observation: "A below 30%", SuggestedAction: "Focus on A"},
+				{Category: "performance", Observation: "C above 30%", SuggestedAction: "Reduce C"},
+			},
+		},
+	}
+	if err := AppendEvolutionLog(tempVault, "2026-12-31", recurring); err != nil {
+		t.Fatalf("first AppendEvolutionLog failed: %v", err)
+	}
+	firstBytes, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read log failed: %v", err)
+	}
+
+	// Same date + identical recurring insights -> skip append.
+	if err := AppendEvolutionLog(tempVault, "2026-12-31", recurring); err != nil {
+		t.Fatalf("second AppendEvolutionLog failed: %v", err)
+	}
+	secondBytes, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read log failed: %v", err)
+	}
+	if string(secondBytes) != string(firstBytes) {
+		t.Errorf("expected duplicate daily insight cycle to be skipped, file changed:\n%s", string(secondBytes))
+	}
+
+	// Next date -> append new daily entry.
+	if err := AppendEvolutionLog(tempVault, "2027-01-01", recurring); err != nil {
+		t.Fatalf("next day AppendEvolutionLog failed: %v", err)
+	}
+	thirdBytes, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read log failed: %v", err)
+	}
+	if !strings.Contains(string(thirdBytes), "## [2027-01-01]") {
+		t.Errorf("expected next-day entry to be appended, got:\n%s", string(thirdBytes))
+	}
+}
+
+func TestUpdateMetricsDashboard_SkipsTimestampOnlyRewrite(t *testing.T) {
+	t.Setenv("DANEEL_VAULT_PATH", "")
+	t.Setenv("DANEEL_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	tempVault := t.TempDir()
+	rep1 := &FullDreamReport{
+		Date:            "2026-12-31",
+		GeneratedAt:     "2026-12-31T08:00:00-03:00",
+		FixedLinksCount: 0,
+		Metacognition:   &MetacognitiveReport{TotalDurationMs: 100},
+	}
+	if err := UpdateMetricsDashboard(tempVault, rep1, 50); err != nil {
+		t.Fatalf("first UpdateMetricsDashboard failed: %v", err)
+	}
+	dashPath := filepath.Join(tempVault, "meta", "metrics-dashboard.md")
+	firstBytes, err := os.ReadFile(dashPath)
+	if err != nil {
+		t.Fatalf("read dashboard failed: %v", err)
+	}
+
+	rep2 := &FullDreamReport{
+		Date:            "2026-12-31",
+		GeneratedAt:     "2026-12-31T09:00:00-03:00",
+		FixedLinksCount: 0,
+		Metacognition:   &MetacognitiveReport{TotalDurationMs: 250},
+	}
+	if err := UpdateMetricsDashboard(tempVault, rep2, 50); err != nil {
+		t.Fatalf("second UpdateMetricsDashboard failed: %v", err)
+	}
+	secondBytes, err := os.ReadFile(dashPath)
+	if err != nil {
+		t.Fatalf("read dashboard failed: %v", err)
+	}
+	if string(secondBytes) != string(firstBytes) {
+		t.Errorf("expected timestamp-only dashboard rewrite to be skipped")
+	}
+
+	rep3 := &FullDreamReport{
+		Date:            "2026-12-31",
+		GeneratedAt:     "2026-12-31T10:00:00-03:00",
+		FixedLinksCount: 2,
+		Metacognition:   &MetacognitiveReport{TotalDurationMs: 300},
+	}
+	if err := UpdateMetricsDashboard(tempVault, rep3, 50); err != nil {
+		t.Fatalf("third UpdateMetricsDashboard failed: %v", err)
+	}
+	thirdBytes, err := os.ReadFile(dashPath)
+	if err != nil {
+		t.Fatalf("read dashboard failed: %v", err)
+	}
+	if !strings.Contains(string(thirdBytes), "2 links fixed") {
+		t.Errorf("expected real metric change to update dashboard, got:\n%s", string(thirdBytes))
+	}
+}
+
 func TestUpdateMetricsDashboard_PopulatesArchetypePercentages(t *testing.T) {
 	t.Setenv("DANEEL_VAULT_PATH", "")
 	t.Setenv("DANEEL_CONFIG", "")

@@ -13,6 +13,10 @@ pre-commit:
       glob: "*.go"
       run: golangci-lint run
 
+    routine-lint:
+      glob: "internal/{routine,config}/*.go"
+      run: go test ./internal/routine/... -run 'TestParseScheduleToOnCalendar|TestValidateOnCalendar|TestAllDefaultRoutines|TestSystemd'
+
     frontend-lint:
       glob: "web/**/*.{js,ts,jsx,tsx}"
       root: "web/"

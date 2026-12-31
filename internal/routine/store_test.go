@@ -3,6 +3,7 @@ package routine
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -189,6 +190,38 @@ func TestStore_RetentionPrune(t *testing.T) {
 	// The oldest runs ('a', 'b', 'c', 'd', 'e') should have been pruned; 'j' (i=9) should be newest
 	if history[0].ID != "j" || history[4].ID != "f" {
 		t.Errorf("unexpected retained items: %+v", history)
+	}
+}
+
+func TestStore_CheckpointAndClose(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "routine_runs.db")
+
+	store, err := OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("failed to open store: %v", err)
+	}
+
+	ctx := context.Background()
+	if err := store.RecordCommandEvent(ctx, CommandTelemetryEvent{
+		Surface:    "cli",
+		Command:    "capture",
+		StartedAt:  time.Now().Unix(),
+		DurationMs: 2,
+	}); err != nil {
+		t.Fatalf("RecordCommandEvent failed: %v", err)
+	}
+
+	if err := store.Checkpoint(ctx); err != nil {
+		t.Fatalf("Checkpoint failed: %v", err)
+	}
+
+	if fi, err := os.Stat(dbPath + "-wal"); err == nil && fi.Size() != 0 {
+		t.Errorf("expected WAL truncated to 0 bytes after Checkpoint, got %d", fi.Size())
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
 	}
 }
 
