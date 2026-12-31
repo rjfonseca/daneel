@@ -30,6 +30,13 @@ func TestParseScheduleToOnCalendar(t *testing.T) {
 		{name: "cron comma hours", input: "0 8,12,16 * * *", expected: "*-*-* 08,12,16:00:00"},
 		{name: "cron every 15 minutes", input: "*/15 * * * *", expected: "*:00,15,30,45:00"},
 		{name: "cron every 2 hours", input: "0 */2 * * *", expected: "*-*-* 00,02,04,06,08,10,12,14,16,18,20,22:00:00"},
+		{name: "cron minute 20 not year", input: "20 8,13 * * 1-5", expected: "Mon..Fri *-*-* 08,13:20:00"},
+		{name: "cron minute 25 not year", input: "25 9 * * *", expected: "*-*-* 09:25:00"},
+		{name: "cron stepped hour range", input: "35 8-20/3 * * 1-5", expected: "Mon..Fri *-*-* 08,11,14,17,20:35:00"},
+		{name: "cron hour range with comma minutes", input: "15,45 8-20 * * 1-5", expected: "Mon..Fri *-*-* 08,09,10,11,12,13,14,15,16,17,18,19,20:15,45:00"},
+		{name: "cron staggered every 3 hours", input: "35 */3 * * *", expected: "*-*-* 00,03,06,09,12,15,18,21:35:00"},
+		{name: "cron comma minutes wildcard hour", input: "15,45 * * * *", expected: "*-*-* *:15,45:00"},
+		{name: "cron mixed comma range and step", input: "0 8-10,14-18/2 * * 1-5", expected: "Mon..Fri *-*-* 08,09,10,14,16,18:00:00"},
 
 		// Fallback / edge cases
 		{name: "empty string", input: "", expected: "daily"},
